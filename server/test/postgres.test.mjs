@@ -335,27 +335,29 @@ scenario('Changelly discovers real network identities, binds quotes to owners an
   const { exchangeService } = await import('../lib/exchange.js');
   const usdc = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
   const source = { ticker: 'usdcbase', name: 'USD Coin Base', network: 'BASE', contract: usdc, decimals: 6, sell: true, buy: true, extraIdName: null, notification: null };
-  const destination = { ticker: 'usdt20', name: 'Tether Ethereum', network: 'ethereum', contract: '0x' + '34'.repeat(20), decimals: 6, sell: true, buy: true, extraIdName: null, notification: null };
+  const destination = { ticker: 'usdtbase', name: 'Tether Base', network: 'base', contract: '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2', decimals: 6, sell: true, buy: true, extraIdName: null, notification: null };
   let creates = 0, loseResponse = false, invalidAddress = false, wrongOrder = false;
-  const payout = '0x' + '56'.repeat(20), deposit = '0x' + '12'.repeat(20);
+  const payout = alice.descriptor.address, deposit = '0x' + '12'.repeat(20);
   const provider = {
     currencies: async () => [source, destination, { ...source, ticker: 'fake', contract: '0x' + 'ab'.repeat(20) }, { ...source, ticker: 'wrong-network', network: 'ethereum' }],
     estimate: async () => ({ amountTo: '98.75', networkFee: '0.25', fee: '1', min: '20', max: '10000' }),
     validate: async () => !invalidAddress,
     create: async params => { creates++; if (loseResponse) throw Error('timeout'); assert.equal(params.refundAddress.toLowerCase(), alice.descriptor.address.toLowerCase()); return { id: 'changelly-' + creates, currencyFrom: params.from, currencyTo: params.to, payoutAddress: params.address, payinAddress: deposit }; },
-    transaction: async id => ({ id, currencyFrom: 'usdcbase', currencyTo: 'usdt20', status: 'finished', payinAddress: deposit, payoutAddress: wrongOrder ? 'foreign' : payout, amountTo: '98.73', payoutHash: 'a'.repeat(64) }),
+    transaction: async id => ({ id, currencyFrom: 'usdcbase', currencyTo: 'usdtbase', status: 'finished', payinAddress: deposit, payoutAddress: wrongOrder ? 'foreign' : payout, amountTo: '98.73', payoutHash: 'a'.repeat(64) }),
   };
   const cfg = { ...config, changellyEnabled: true, paymentsEnabled: true };
   const service = exchangeService(apiDb || db, cfg, provider), walletId = alice.session.walletId, accountId = alice.session.accountId;
   const options = await service.options(walletId, accountId);
-  assert.deepEqual(options.providers[0].sources.map(item => item.ticker), ['usdcbase']);
-  const input = { from: 'usdcbase', to: 'usdt20', amount: '100' };
+  assert.deepEqual(options.providers[0].sources.map(item => item.ticker), ['usdcbase','usdtbase']);
+  const input = { from: 'usdcbase', to: 'usdtbase', amount: '100' };
   await assert.rejects(service.quote(walletId, bob.session.accountId, input), { status: 404 });
   await assert.rejects(service.quote(walletId, accountId, { ...input, from: 'fake' }), { status: 400 });
   await assert.rejects(service.quote(walletId, accountId, { ...input, amount: '100.0000001' }), { status: 400 });
   const quote = await service.quote(walletId, accountId, input);
   validateResponse('POST', `/api/v1/accounts/${accountId}/exchange/quotes`, 200, JSON.parse(JSON.stringify(quote)));
   const request = { quoteId: quote.id, idempotencyKey: randomUUID(), payoutAddress: payout };
+  await assert.rejects(service.create({ wallet_id: walletId }, accountId, { ...request, payoutAddress: '0x' + '56'.repeat(20) }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(service.quote(walletId, accountId, { ...input, to: 'wrong-network' }), { code: 'INVALID_REQUEST' });
   await assert.rejects(service.create({ wallet_id: bob.session.walletId }, bob.session.accountId, request), { code: 'EXCHANGE_QUOTE_EXPIRED' });
   invalidAddress = true; await assert.rejects(service.create({ wallet_id: walletId }, accountId, request), { code: 'INVALID_REQUEST' }); assert.equal(creates, 0); invalidAddress = false;
   const order = await service.create({ wallet_id: walletId }, accountId, request);
@@ -387,6 +389,117 @@ scenario('Changelly discovers real network identities, binds quotes to owners an
   await assert.rejects(service.create({ wallet_id: walletId }, accountId, { ...request, quoteId: expired.id, idempotencyKey: randomUUID() }), { code: 'EXCHANGE_QUOTE_EXPIRED' });
 });
 
+scenario('native Bitcoin binding and swaps enforce ownership, precision and internal payouts', async () => {
+  const { withBitcoinAccount, bitcoinBindingMessage } = await import('../../packages/wallet-core/src/index.js');
+  const { exchangeService } = await import('../lib/exchange.js');
+  const user = await identity(), client = user.client, walletId = user.session.walletId, accountId = user.session.accountId;
+  const offline = { async connect() {}, async close() {} };
+  const address = await withBitcoinAccount(user.owner.mnemonic.phrase, offline, account => account.getAddress());
+  const message = bitcoinBindingMessage(walletId, accountId, user.descriptor.address, address);
+  const proof = { address, signature: await withBitcoinAccount(user.owner.mnemonic.phrase, offline, account => account.sign(message)), ownerSignature: await user.owner.signMessage(message) };
+  assert.equal((await client.request('PUT', `/api/v1/accounts/${accountId}/bitcoin`, proof)).address, address);
+  assert.equal((await client.request('PUT', `/api/v1/accounts/${accountId}/bitcoin`, proof)).address, address);
+  await assert.rejects(client.request('PUT', `/api/v1/accounts/${bob.session.accountId}/bitcoin`, proof), { status: 404 });
+  await assert.rejects(client.request('PUT', `/api/v1/accounts/${accountId}/bitcoin`, { ...proof, signature: 'invalid' }), { status: 400 });
+  const deposit = await withBitcoinAccount(new Uint8Array(64).fill(2), offline, account => account.getAddress());
+  const btc = { ticker: 'btc', name: 'Bitcoin', network: 'bitcoin', contract: null, decimals: 8, buy: true, sell: true, extraIdName: null, notification: null };
+  const usdc = { ticker: 'usdcbase', name: 'USD Coin', network: 'base', contract: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6, buy: true, sell: true, extraIdName: null, notification: null };
+  const provider = { currencies: async () => [btc, usdc], estimate: async () => ({ amountTo: '80', networkFee: '1', fee: null, min: null, max: null }), validate: async () => true,
+    create: async params => { assert.equal(params.refundAddress, address); return { id: 'bitcoin-proof', currencyFrom: 'btc', currencyTo: 'usdcbase', payoutAddress: params.address, payinAddress: deposit }; } };
+  const exchange = exchangeService(apiDb || db, { ...config, changellyEnabled: true, paymentsEnabled: false }, provider);
+  const quote = await exchange.quote(walletId, accountId, { from: 'btc', to: 'usdcbase', amount: '0.00123456' });
+  assert.equal(quote.amountFrom, '0.00123456');
+  await assert.rejects(exchange.quote(walletId, accountId, { from: 'btc', to: 'usdcbase', amount: '0.001234567' }), { status: 400 });
+  const request = { quoteId: quote.id, idempotencyKey: randomUUID(), payoutAddress: user.descriptor.address };
+  await assert.rejects(exchange.create({ wallet_id: walletId }, accountId, { ...request, payoutAddress: bob.descriptor.address }), { status: 400 });
+  const order = await exchange.create({ wallet_id: walletId }, accountId, request);
+  assert.equal(order.status, 'waiting'); assert.equal(order.depositAddress, deposit); assert.equal(order.payoutAddress, user.descriptor.address);
+  assert.equal((await exchange.create({ wallet_id: walletId }, accountId, request)).id, order.id);
+});
+
+scenario('Changelly Fiat persists owned destinations, exact sell amounts, retries and uncertain recovery', async () => {
+  const { changellyFiatService } = await import('../lib/changelly-fiat-service.js');
+  const user = await identity(), walletId=user.session.walletId, accountId=user.session.accountId;
+  const address='bc1qr6ddtxn4k8jmg75ejgqg525wwzmtur7zy0nnr0';
+  await db.query('INSERT INTO bitcoin_accounts(wallet_id,account_id,address) VALUES($1,$2,$3)',[walletId,accountId,address]);
+  const support=[{providerCode:'moonpay',supportedFlows:['buy','sell']}], records=new Map(); let creates=0,loseResponse=false;
+  const provider={countries:async()=>[{code:'CO',name:'Colombia',providers:support}],currencies:async()=>[{type:'crypto',ticker:'BTC',network:'bitcoin',precision:'8',providers:support},{type:'fiat',ticker:'USD',precision:'2',providers:support}],offers:async()=>[{providerCode:'moonpay',paymentMethodOffer:[{method:'card',amountExpectedTo:'0.001',fee:'2'}]}],create:async(kind,value)=>{creates++;const payload=JSON.parse(JSON.stringify(value));if(kind==='buy')assert.equal(payload.walletAddress,address);else{assert.equal(payload.refundAddress,address);assert.equal(payload.amountFrom,0.00123456);}const response={...payload,amountFrom:String(payload.amountFrom),type:kind,orderId:randomUUID(),redirectUrl:'https://buy.moonpay.com/changelly?order='+payload.externalOrderId};records.set(payload.externalOrderId,response);if(loseResponse)throw Error('response lost');return response;},orders:async id=>({orders:records.has(id)?[{...records.get(id),status:'complete',payoutAmount:'0.001'}]:[]})};
+  const cfg={...config,changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'},service=changellyFiatService(db,cfg,provider);
+  const body={kind:'buy',cryptoCurrency:'BTC',network:'bitcoin',fiatCurrency:'USD',country:'CO',amount:'100.00'};
+  await assert.rejects(service.quote(walletId,accountId,{...body,walletAddress:bob.descriptor.address},'127.0.0.1'),{status:400});
+
+
+  await assert.rejects(service.options(bob.session.walletId,accountId,{kind:'buy',cryptoCurrency:'BTC',network:'bitcoin'}),{status:404});
+  const quote=(await service.quote(walletId,accountId,body,'127.0.0.1')).quotes[0];assert.equal(quote.walletAddress,address);
+  const request={quoteId:quote.id,idempotencyKey:randomUUID()},order=await service.create(walletId,accountId,request,'127.0.0.1');assert.equal(order.status,'awaiting_payment');assert.equal(order.provider,'changelly');
+  assert.equal((await service.create(walletId,accountId,request,'127.0.0.1')).id,order.id);assert.equal(creates,1);assert.equal((await service.get(walletId,order.id)).status,'completed');
+  const sell=(await service.quote(walletId,accountId,{...body,kind:'sell',amount:'0.00123456'},'127.0.0.1')).quotes[0];loseResponse=true;
+  const unknown=await service.create(walletId,accountId,{quoteId:sell.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(unknown.status,'ambiguous');
+  assert.equal((await service.create(walletId,accountId,{quoteId:sell.id,idempotencyKey:randomUUID()},'127.0.0.1')).id,unknown.id);assert.equal(creates,2);
+  assert.equal((await service.get(walletId,unknown.id)).status,'completed');assert.equal(creates,2);
+  const other=changellyFiatService(db,{...cfg,changellyFiatEnabled:false},provider);assert.equal((await other.list(walletId,accountId)).orders.length,2);await assert.rejects(other.quote(walletId,accountId,body,'127.0.0.1'),{code:'RAMP_UNAVAILABLE'});
+});
+
+scenario('Spark swaps use native BTC provider tickers and reserve a single withdrawal',async()=>{
+  const {exchangeService}=await import('../lib/exchange.js');const user=await identity(),walletId=user.session.walletId,accountId=user.session.accountId;
+  const spark='spark1pgssyp5hy794jwrc8gz3eavz5ucaangm3w26ewwv7dtyw68mf2vgptgkt5uc3g',deposit='bc1pms2y66vsjyexsx963nme4rf6hqfc2hnnhvr2r0pqknvln4m5tqkquyg09k';
+  await db.query('INSERT INTO spark_accounts(wallet_id,account_id,address,deposit_address) VALUES($1,$2,$3,$4)',[walletId,accountId,spark,deposit]);
+  const btc={ticker:'btc',name:'Bitcoin',network:'bitcoin',contract:null,decimals:8,buy:true,sell:true,extraIdName:null,notification:null},usdc={...btc,ticker:'usdcbase',network:'base',contract:'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',decimals:6};let params;
+  const provider={currencies:async()=>[btc,usdc],estimate:async(from,to)=>{assert.equal(from,'btc');assert.equal(to,'usdcbase');return{amountTo:'80',networkFee:'1'};},validate:async()=>true,create:async value=>{params=value;return{id:'spark-bridge',currencyFrom:'btc',currencyTo:'usdcbase',payoutAddress:value.address,payinAddress:'bc1qr6ddtxn4k8jmg75ejgqg525wwzmtur7zy0nnr0'};}};
+  const service=exchangeService(db,{...config,changellyEnabled:true,paymentsEnabled:false},provider),options=await service.options(walletId,accountId);assert.equal(options.providers[0].destinations.find(item=>item.ticker==='btc:spark').address,deposit);
+  const q=await service.quote(walletId,accountId,{from:'btc:spark',to:'usdcbase',amount:'0.00123456'}),o=await service.create({wallet_id:walletId},accountId,{quoteId:q.id,idempotencyKey:randomUUID(),payoutAddress:user.descriptor.address});assert.equal(o.status,'waiting');assert.equal(params.from,'btc');assert.equal(params.refundAddress,deposit);
+  const operationId=randomUUID();assert.equal((await service.reserveSpark(walletId,o.id,{operationId})).depositReference,operationId);await assert.rejects(service.reserveSpark(walletId,o.id,{operationId:randomUUID()}),{status:400});await assert.rejects(service.reserveSpark(bob.session.walletId,o.id,{operationId}),{status:400});
+});
+
+scenario('marketplace ranks exact receipts, binds Transak quotes and keeps selected-wallet addresses', async () => {
+  const { rampMarketplace } = await import('../lib/ramp-marketplace.js');
+  const user=await identity(),walletId=user.session.walletId,accountId=user.session.accountId;
+  const support=[{providerCode:'moonpay',supportedFlows:['buy','sell']}];
+  const fiat={countries:async()=>[{code:'CO',name:'Colombia',providers:support}],currencies:async()=>[{type:'crypto',ticker:'USDCBASE',network:'base',precision:'6',providers:support},{type:'fiat',ticker:'USD',providers:support}],offers:async()=>[{providerCode:'moonpay',paymentMethodOffer:[{method:'card',amountExpectedTo:'96.000002',fee:'4'},{method:'revolut',amountExpectedTo:'97',fee:'3'}]}]};
+  const body={kind:'buy',cryptoCurrency:'USDC',network:'base',fiatCurrency:'USD',country:'CO',amount:'100'};
+  const direct={options:async()=>({products:['BUY'],assets:[{symbol:'USDC',network:'base',buy:true}],fiatCurrencies:[{code:'USD',decimals:2,buy:true,countries:['CO']}]}),quotes:async()=>[{...body,gateway:'transak',providerCode:'transak',providerName:'Transak',paymentMethod:'credit_debit_card',amountTo:'96.000001',fee:'4',environment:'PRODUCTION'}],createWidget:async row=>{assert.equal(row.wallet_address,user.descriptor.address);return 'https://global.transak.com/?sessionId=test';}};
+  const cfg={...config,transakEnabled:true,transakEnvironment:'PRODUCTION',changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'};
+  const service=rampMarketplace(db,cfg,fiat,direct);
+  const options=await service.options(walletId,accountId,{kind:'buy',cryptoCurrency:'USDC',network:'base'});assert.equal(options.walletAddress.toLowerCase(),user.descriptor.address.toLowerCase());assert.deepEqual(options.providers,['changelly','transak']);
+  const result=await service.quote(walletId,accountId,body,'127.0.0.1');assert.deepEqual(result.quotes.map(q=>q.amountTo),['97','96.000002','96.000001']);
+  assert.ok(result.quotes.every(q=>q.walletAddress.toLowerCase()===user.descriptor.address.toLowerCase()));
+  const quote=result.quotes.find(q=>q.gateway==='transak'),request={quoteId:quote.id,idempotencyKey:randomUUID()};
+  await assert.rejects(service.create(bob.session.walletId,accountId,request,'127.0.0.1'),{status:404});
+  const order=await service.create(walletId,accountId,request,'127.0.0.1');assert.equal(order.provider,'transak');assert.equal(order.walletAddress,user.descriptor.address);
+  const {rampService}=await import('../lib/ramp.js');const resumed=rampService(db,cfg,direct);assert.equal((await resumed.resume(walletId,order.id,'127.0.0.1')).id,order.id);await assert.rejects(resumed.resume(bob.session.walletId,order.id,'127.0.0.1'),{status:404});
+  await db.query("UPDATE changelly_fiat_quotes SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[quote.id]);
+  assert.equal((await service.create(walletId,accountId,request,'127.0.0.1')).id,order.id);
+  await assert.rejects(service.create(walletId,accountId,{...request,idempotencyKey:randomUUID()},'127.0.0.1'),{code:'QUOTE_EXPIRED'});
+  await assert.rejects(service.quote(walletId,accountId,{...body,walletAddress:bob.descriptor.address},'127.0.0.1'),{status:400});
+  const httpServer=createServer(createApp({db,config:cfg,fiatProvider:fiat,rampProvider:direct}));await new Promise(resolve=>httpServer.listen(0,'127.0.0.1',resolve));
+  try {
+    const httpClient=new MidoriClient({origin:`http://127.0.0.1:${httpServer.address().port}`,privateKey:user.device.privateKey,session:user.session});
+    const path=`/api/v1/accounts/${accountId}/changelly-fiat`;
+    const opt=await httpClient.request('POST',path+'/options',{kind:'buy',cryptoCurrency:'USDC',network:'base'});validateResponse('POST',path+'/options',200,opt);
+    const quoteResponse=await httpClient.request('POST',path+'/quotes',body);validateResponse('POST',path+'/quotes',200,quoteResponse);
+    const quoted=quoteResponse.quotes.find(q=>q.gateway==='transak');
+    const created=await httpClient.request('POST',path+'/orders',{quoteId:quoted.id,idempotencyKey:randomUUID()});validateResponse('POST',path+'/orders',200,created);
+    const listed=await httpClient.request('GET',path+'/orders');validateResponse('GET',path+'/orders',200,listed);
+  }finally{await new Promise(resolve=>httpServer.close(resolve));}
+
+});
+
+scenario('USDT Ethereum swaps and fiat use the owned Safe and reject Base substitutions',async()=>{
+  const {exchangeService}=await import('../lib/exchange.js');const {changellyFiatService}=await import('../lib/changelly-fiat-service.js');const {evmPaymentService}=await import('../lib/evm-payments.js');
+  const user=await identity(),walletId=user.session.walletId,accountId=user.session.accountId,deposit='0x'+'9a'.repeat(20);
+  const usdt={ticker:'usdt20',symbol:'USDT',name:'Tether',network:'ethereum',contract:'0xdac17f958d2ee523a2206206994597c13d831ec7',decimals:6,buy:true,sell:true,extraIdName:null,notification:null},usdc={...usdt,ticker:'usdcbase',symbol:'USDC',network:'base',contract:'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'};
+  const api={currencies:async()=>[usdt,usdc],estimate:async()=>({amountTo:'95',networkFee:'1'}),validate:async()=>true,create:async q=>({id:'ethereum-swap',currencyFrom:q.from,currencyTo:q.to,payoutAddress:q.address,payinAddress:deposit})};
+  const service=exchangeService(db,{...config,changellyEnabled:true},api),options=await service.options(walletId,accountId);assert.equal(options.providers[0].sources.find(c=>c.ticker==='usdt20').symbol,'USDT');assert.equal(options.providers[0].destinations.find(c=>c.ticker==='usdt20').address.toLowerCase(),user.descriptor.address.toLowerCase());
+  const q=await service.quote(walletId,accountId,{from:'usdt20',to:'usdcbase',amount:'100.123456'}),order=await service.create({wallet_id:walletId},accountId,{quoteId:q.id,idempotencyKey:randomUUID(),payoutAddress:user.descriptor.address});assert.equal(order.status,'waiting');
+  const payments=evmPaymentService(db,{quote:async(network,descriptor,body)=>({...body,network})});const body={contract:usdt.contract,to:deposit,amountAtomic:'100123456',exchangeOrderId:order.id};
+  assert.equal((await payments.quote(accountId,'ethereum',user.descriptor,body)).exchangeOrderId,order.id);
+  for(const update of [{to:bob.descriptor.address},{amountAtomic:'100123455'},{contract:usdc.contract}])await assert.rejects(payments.quote(accountId,'ethereum',user.descriptor,{...body,...update}),{code:'PAYMENT_CHANGED'});
+  await assert.rejects(payments.quote(bob.session.accountId,'ethereum',bob.descriptor,body),{code:'PAYMENT_CHANGED'});
+  const support=[{providerCode:'moonpay',supportedFlows:['buy','sell']}];const fiat=changellyFiatService(db,{...config,changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'},{countries:async()=>[{code:'DE',name:'Germany',providers:support}],currencies:async()=>[{type:'crypto',ticker:'USDT20',network:'ETH',precision:'6',providers:support},{type:'fiat',ticker:'EUR',providers:support}],offers:async()=>[{providerCode:'moonpay',paymentMethodOffer:[{method:'card',amountExpectedTo:'95',fee:'5'}]}]});
+  const request={kind:'buy',cryptoCurrency:'USDT',network:'ethereum',fiatCurrency:'EUR',country:'DE',amount:'100'};const quotes=await fiat.quote(walletId,accountId,request,'127.0.0.1');assert.equal(quotes.quotes[0].currencyTo,'USDT20');assert.equal(quotes.quotes[0].walletAddress.toLowerCase(),user.descriptor.address.toLowerCase());
+  assert.deepEqual((await fiat.options(walletId,accountId,{kind:'buy',cryptoCurrency:'USDT',network:'base'})).countries,[]);
+});
+
 scenario('maintenance removes expired rows; client and API report unavailable PostgreSQL without claiming saved data', async () => {
   const removed = await maintainExpirations(db); assert.ok(removed.auth_challenges > 0 && removed.sessions > 0);
   const admin = new pg.Client({ connectionString: process.env.MIDORI_PG_ADMIN_URL }); await admin.connect();
@@ -404,4 +517,67 @@ scenario('maintenance removes expired rows; client and API report unavailable Po
   }
   assert.equal((await fetch(origin + '/readyz')).status, 200);
   assert.equal((await alice.client.request('GET', '/api/v1/blobs/metadata')).revision, '4');
+});
+
+
+scenario('net purchases persist the gross charge, reject short receipts, and bind Transak receipt limits', async () => {
+  const { rampMarketplace } = await import('../lib/ramp-marketplace.js');
+  const { rampService } = await import('../lib/ramp.js');
+  const { parseUnits, formatUnits } = await import('ethers');
+  const user = await identity(), walletId = user.session.walletId, accountId = user.session.accountId;
+  const support = [{providerCode:'moonpay',supportedFlows:['buy','sell']}];
+  let drift = false, creates = 0, directCost = '106.50';
+  const fiat = {
+    countries:async()=>[{code:'CO',name:'Colombia',providers:support}],
+    currencies:async()=>[{type:'crypto',ticker:'USDCBASE',network:'base',precision:'6',providers:support},{type:'fiat',ticker:'USD',providers:support}],
+    offers:async(kind,query)=>[{providerCode:'moonpay',amountFrom:query.amountFrom,paymentMethodOffer:[{method:'card',amountExpectedTo:drift?'99':formatUnits((parseUnits(query.amountFrom,2)-350n)*9600n,6),fee:'3.5'}]}],
+    create:async(kind,params)=>{creates++;assert.equal(params.amountFrom,'107.67');assert.equal(params.walletAddress.toLowerCase(),user.descriptor.address.toLowerCase());return{...params,type:kind,orderId:randomUUID(),redirectUrl:'https://web-api-v2.changelly.com/public/f2c/redirect/transactions/'+randomUUID()+'/provider'};},
+  };
+  const body = {kind:'buy',cryptoCurrency:'USDC',network:'base',fiatCurrency:'USD',country:'CO',amount:'100',amountType:'receive'};
+  const direct = {
+    options:async()=>({products:['BUY'],assets:[{symbol:'USDC',network:'base',decimals:6,roundOff:6,buy:true}],fiatCurrencies:[{code:'USD',decimals:2,buy:true,countries:['CO']}]}),
+    quotes:async()=>[{...body,amount:directCost,requestedAmount:'100',amountTo:'100',fee:'3.5',gateway:'transak',providerCode:'transak',paymentMethod:'credit_debit_card',environment:'PRODUCTION'}],
+    createWidget:async row=>{assert.equal(row.fiat_amount,null);assert.equal(parseUnits(String(row.crypto_amount),6),100000000n);return'https://global.transak.com/?sessionId=isolated';},
+  };
+  const cfg = {...config,transakEnabled:true,transakEnvironment:'PRODUCTION',changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'};
+  const service = rampMarketplace(db,cfg,fiat,direct), result = await service.quote(walletId,accountId,body,'127.0.0.1');
+  assert.deepEqual(result.quotes.map(q=>q.amount),['106.50','107.67']);
+  assert.ok(result.quotes.every(q=>parseUnits(q.amountTo,36)>=parseUnits('100',36)));
+  const changelly = result.quotes.find(q=>q.gateway==='changelly');
+  assert.equal(changelly.requestedAmount,'100');
+  drift = true;
+  await assert.rejects(service.create(walletId,accountId,{quoteId:changelly.id,idempotencyKey:randomUUID()},'127.0.0.1'),{code:'QUOTE_EXPIRED'});
+  assert.equal(creates,0);drift=false;
+  const key = {quoteId:changelly.id,idempotencyKey:randomUUID()};
+  const order = await service.create(walletId,accountId,key,'127.0.0.1');
+  assert.equal(order.fiatAmount,'107.67');assert.equal(order.quote.requestedAmount,'100');
+  assert.equal((await service.create(walletId,accountId,key,'127.0.0.1')).id,order.id);assert.equal(creates,1);
+  const transak = result.quotes.find(q=>q.gateway==='transak'), request = {quoteId:transak.id,idempotencyKey:randomUUID()};
+  directCost='107';await assert.rejects(service.create(walletId,accountId,request,'127.0.0.1'),{code:'QUOTE_EXPIRED'});
+  directCost='106.50';const payment = await service.create(walletId,accountId,request,'127.0.0.1');
+  assert.equal(payment.fiatAmount,null);assert.equal(parseUnits(payment.cryptoAmount,6),100000000n);
+  assert.equal(payment.maxFiatAmount,'106.50');assert.equal(payment.minimumCryptoAmount,'100');
+  const resumed = await rampService(db,cfg,direct).resume(walletId,payment.id,'127.0.0.1');
+  assert.equal(resumed.maxFiatAmount,'106.50');assert.equal(resumed.minimumCryptoAmount,'100');
+  await assert.rejects(service.quote(walletId,accountId,{...body,kind:'sell'},'127.0.0.1'),{status:400});
+});
+
+
+scenario('live Changelly marketplace excludes staging providers and recovers uncertain prior orders', async()=>{
+ const {rampMarketplace}=await import('../lib/ramp-marketplace.js');const {randomUUID}=await import('node:crypto');
+ const user=await identity(),walletId=user.session.walletId,accountId=user.session.accountId;
+ const support=[{providerCode:'moonpay',supportedFlows:['buy']}],records=new Map();let creates=0,visible=false;
+ const provider={countries:async()=>[{code:'CO',name:'Colombia',providers:support}],currencies:async()=>[{type:'crypto',ticker:'USDCBASE',network:'base',precision:'6',providers:support},{type:'fiat',ticker:'USD',providers:support}],offers:async()=>[{providerCode:'moonpay',paymentMethodOffer:[{method:'card',amountExpectedTo:'95',fee:'5'}]}],create:async(kind,value)=>{creates++;records.set(value.externalOrderId,{...value,type:kind,orderId:randomUUID(),redirectUrl:'https://web-api-v2.changelly.com/public/f2c/redirect/transactions/'+randomUUID()+'/provider',status:'created'});throw Error('response lost');},orders:async id=>({orders:visible&&records.has(id)?[records.get(id)]:[]})};
+ const direct={options:async()=>{throw Error('Sandbox must not be called')},quotes:async()=>{throw Error('Sandbox must not be called')}};
+ const cfg={...config,transakEnabled:true,transakEnvironment:'STAGING',changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'};
+ const api=rampMarketplace(db,cfg,provider,direct),body={kind:'buy',cryptoCurrency:'USDC',network:'base',fiatCurrency:'USD',country:'CO',amount:'100'};
+ const options=await api.options(walletId,accountId,{kind:'buy',cryptoCurrency:'USDC',network:'base'});assert.deepEqual(options.providers,['changelly']);
+ const q=(await api.quote(walletId,accountId,body,'127.0.0.1')).quotes[0];const order=await api.create(walletId,accountId,{quoteId:q.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(order.status,'ambiguous');
+ const next=(await api.quote(walletId,accountId,body,'127.0.0.1')).quotes[0];
+ await assert.rejects(api.create(walletId,accountId,{quoteId:next.id,idempotencyKey:randomUUID()},'127.0.0.1'),e=>e.code==='RAMP_ORDER_PENDING'&&e.details.orderId===order.id);assert.equal(creates,1);
+ visible=true;const recovered=await api.create(walletId,accountId,{quoteId:q.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(recovered.id,order.id);assert.equal(recovered.status,'created');assert.ok(recovered.checkoutUrl.startsWith('https://web-api-v2.changelly.com/'));assert.equal(creates,1);
+ let resolutions=0;provider.resolveCheckout=async()=>{resolutions++;return 'https://buy.moonpay.com/v2/buy?isolated=test'};
+ const resumed=await api.get(walletId,order.id);assert.equal(resumed.checkoutUrl,'https://buy.moonpay.com/v2/buy?isolated=test');
+ assert.equal((await api.get(walletId,order.id)).checkoutUrl,resumed.checkoutUrl);assert.equal(resolutions,1);assert.equal(creates,1);
+
 });

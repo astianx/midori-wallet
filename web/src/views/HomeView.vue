@@ -12,20 +12,20 @@ export default {
     balanceFresh() { return this.$cryptos.length > 0 && this.$cryptos.every(item => item.readState === 'fresh' && item.balance?.value !== undefined); },
     emptyBalance() { return !this.$isHiddenBalance && this.balanceFresh && this.$cryptos.every(item => item.balance.value === 0n); },
     nextTitle() {
-      if (this.activity.pending) return this.$t('Pending');
       if (this.activity.partial) return this.$t('Some activity could not be loaded.');
       if (!this.balanceFresh) return this.$t(this.$cryptos.some(item => item.balance) ? 'Last known balance' : 'Balance unavailable');
-      return this.$t(this.emptyBalance ? 'Start with USDC and USDT.' : 'Receive with Midori Wallet');
+      return this.$t(this.emptyBalance && !this.$cryptos.some(item => item.crypto.platform === 'bitcoin') ? 'Start with USDC and USDT.' : 'Receive with Midori Wallet');
     },
     nextDescription() {
-      if (this.activity.pending) return this.$t('Check the status before starting another operation.');
       if (this.activity.partial) return this.$t('Your transfers and orders appear here.');
       if (!this.balanceFresh) return this.$t(this.$cryptos.some(item => item.balance) ? 'Balances could not be updated. Last known amounts are shown.' : 'Error! Please try again later.');
-      if (this.emptyBalance || !this.$account.capabilities.tags || !this.$account.tag) return this.$t('USDT and USDC on Base share your account address.');
+      if (this.$cryptos.some(item => item.crypto.platform === 'bitcoin')) return this.$t('Receive with Midori Wallet');
+      if (this.emptyBalance || !this.$account.capabilities.tags || !this.$account.tag) return this.$t('Receive with Midori Wallet');
       return this.$t('In Midori Wallet, you can also receive with {tag}.', { tag: formatMidoriTag(this.$account.tag?.alias || this.$user.username) });
     },
   },
   methods: { formatMidoriTag,
+    network(item) { return item.crypto.platform === 'spark' ? 'Spark / Lightning' : item.crypto.platform === 'bitcoin' ? 'Bitcoin' : item.platform?.name || item.crypto.platform; },
     async refreshBalance() {
       if (this.refreshingBalance) return;
       this.refreshingBalance = true;
@@ -38,8 +38,18 @@ export default {
 <template>
   <div class="&">
     <header class="&__header"><div><span class="&__brand">Midori Wallet</span><h1>{{ $t('Your wallet') }}</h1><span v-if="$account.tag?.alias" class="&__identity">{{ formatMidoriTag($account.tag.alias) }}</span></div><RouterLink :to="{ name: 'settings' }" class="&__account" :aria-label="$t('Account')"><MwAppIcon name="user" /></RouterLink></header>
-    <div class="&__overview"><MwBalanceCard /><section class="&__next" :aria-label="$t('Next step')"><span class="&__next-icon"><MwAppIcon :name="activity.pending ? 'clock' : !balanceFresh || activity.partial ? 'refresh' : 'receive'" /></span><div class="&__next-copy"><h2>{{ nextTitle }}</h2><p>{{ nextDescription }}</p></div><MwButton v-if="activity.pending" type="primary-link" @click="$refs.activity.openPending()">{{ $t('Show') }}<MwAppIcon name="arrow" /></MwButton><MwButton v-else-if="activity.partial" type="primary-link" :isLoading="activity.loading" @click="$refs.activity.load(true, true)">{{ $t('Refresh') }}</MwButton><MwButton v-else-if="!balanceFresh" type="primary-link" :isLoading="refreshingBalance" @click="refreshBalance">{{ $t('Refresh') }}</MwButton><RouterLink v-else :to="{ name: 'add-money' }" class="&__next-link">{{ $t('Add') }}<MwAppIcon name="arrow" /></RouterLink></section></div>
-    <section class="&__assets"><div class="&__section-heading"><h2>{{ $t('Stablecoins') }}</h2><span>Base</span></div><div class="&__asset-grid"><RouterLink v-for="item in $cryptos" :key="item.crypto._id" :to="{ name: 'crypto', params: { cryptoId: item.crypto._id } }" class="&__asset"><div class="&__asset-heading"><MwCryptoLogo :crypto="item.crypto" :platform="item.platform" /><span>{{ item.crypto.symbol }}<small>{{ item.crypto.name }}</small></span><MwAppIcon name="arrow" /></div><div class="&__asset-value" dir="ltr">{{ $isHiddenBalance ? '••••' : item.balance?.toString() ?? '—' }}<span>{{ item.crypto.symbol }}</span></div><span class="&__asset-state">{{ item.readState === 'fresh' ? 'Base' : $t(item.balance ? 'Last known balance' : 'Balance unavailable') }}</span></RouterLink></div></section>
+    <div class="&__overview"><MwBalanceCard /><section v-if="!activity.pending" class="&__next" :aria-label="$t('Next step')"><span class="&__next-icon"><MwAppIcon :name="!balanceFresh || activity.partial ? 'refresh' : 'receive'" /></span><div class="&__next-copy"><h2>{{ nextTitle }}</h2><p>{{ nextDescription }}</p></div><MwButton v-if="activity.partial" type="primary-link" :isLoading="activity.loading" @click="$refs.activity.load(true, true)">{{ $t('Refresh') }}</MwButton><MwButton v-else-if="!balanceFresh" type="primary-link" :isLoading="refreshingBalance" @click="refreshBalance">{{ $t('Refresh') }}</MwButton><RouterLink v-else :to="{ name: 'add-money' }" class="&__next-link">{{ $t('Add') }}<MwAppIcon name="arrow" /></RouterLink></section></div>
+    <section class="&__assets">
+      <div class="&__section-heading"><h2>{{ $t('Crypto assets') }}</h2><RouterLink :to="{ name: 'crypto.add' }" class="&__add-asset"><MwAppIcon name="plus" />{{ $t('Add crypto') }}</RouterLink></div>
+      <div class="&__asset-grid">
+        <RouterLink v-for="item in $cryptos" :key="item.crypto._id" :to="{ name: 'crypto', params: { cryptoId: item.crypto._id } }" class="&__asset" :data-network="item.crypto.platform">
+          <MwCryptoLogo :crypto="item.crypto" :platform="item.platform" class="&__asset-logo" />
+          <div class="&__asset-heading"><strong>{{ item.crypto.symbol }}</strong><small>{{ item.crypto.name }}</small><span class="&__asset-network">{{ network(item) }}</span></div>
+          <div class="&__asset-value"><strong dir="ltr">{{ $isHiddenBalance ? '••••' : item.balance?.toString() ?? '—' }}<small>{{ item.crypto.symbol }}</small></strong><span v-if="!$isHiddenBalance && item.balanceFiat !== undefined">≈ {{ $fiat(item.balanceFiat) }}</span><span v-else-if="item.readState !== 'fresh'">{{ $t(item.balance ? 'Last known balance' : 'Balance unavailable') }}</span></div>
+          <MwAppIcon name="chevron" class="&__asset-arrow" />
+        </RouterLink>
+      </div>
+    </section>
     <section class="&__activity"><div class="&__section-heading"><h2>{{ $t('Activity') }}</h2><RouterLink :to="{ name: 'activity' }">{{ $t('Show') }}<MwAppIcon name="arrow" /></RouterLink></div><MwActivityList ref="activity" compact @summary="activity = $event" /></section>
   </div>
 </template>
@@ -67,26 +77,24 @@ export default {
   &__section-heading > span { font-size: var(--text-label); color: var(--color-muted); }
   &__section-heading > a { display: flex; gap: var(--space-xs); align-items: center; font-size: var(--text-label); font-weight: 550; white-space: nowrap; }
   &__section-heading > a svg { width: 1rem; height: 1rem; }
+  &__add-asset { min-height: 2.75rem; padding-inline: var(--space-xs); }
   &__asset-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
-  &__asset { display: block; min-width: 0; border: 1px solid var(--color-rule); border-radius: var(--radius-panel); padding: var(--space-lg); background: var(--color-surface); color: var(--color-ink); transition: transform var(--dur-short) var(--ease-out); }
-  &__asset:hover { border-color: var(--color-accent); color: var(--color-ink); }
-  &__asset:active { transform: translateY(1px); }
-  &__asset-heading { display: flex; gap: var(--space-sm); align-items: center; font-weight: 600; font-size: 0.9375rem; }
-  &__asset-heading > .mw-crypto-logo { width: 2.5rem; height: 2.5rem; flex: none; }
-  &__asset-heading > span { flex: 1; }
-  &__asset-heading small { display: block; margin-top: var(--space-2xs); font-size: 0.75rem; font-weight: 400; color: var(--color-muted); }
-  &__asset-heading > svg:last-child { width: 1.125rem; height: 1.125rem; color: var(--color-muted); }
-  &__asset-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-lg); font-size: 1.5rem; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; letter-spacing: -0.035em; }
-  &__asset-value > span { font-size: 0.75rem; font-weight: 400; color: var(--color-muted); letter-spacing: 0; }
-  &__asset-state { font-size: 0.6875rem; color: var(--color-muted); }
-  @media (max-width: 47.99rem) {
-    &__asset { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr); gap: var(--space-xs) var(--space-sm); padding: var(--space-md); }
-    &__asset-heading > svg:last-child { display: none; }
-    &__asset-value { margin: 0; justify-content: flex-end; align-self: center; font-size: 1.125rem; text-align: end; }
-    &__asset-state { grid-column: 1 / -1; font-size: 0.75rem; }
-    &__assets, &__activity { margin-top: var(--space-lg); }
-  }
-  @include breakpoint(sm) { &__asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  &__asset { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, auto) 1rem; min-width: 0; align-items: center; gap: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-panel); padding: var(--space-md); background: var(--color-surface); color: var(--color-ink); box-shadow: 0 2px 5px color-mix(in oklch, var(--color-ink) 5%, transparent); transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out); }
+  &__asset:hover { border-color: var(--color-accent); background: var(--color-surface-raised); color: var(--color-ink); }
+  &__asset:active { background: var(--color-surface-tint); }
+  &__asset-logo { width: 2.75rem; height: 2.75rem; }
+  &__asset-heading { min-width: 0; }
+  &__asset-heading strong { display: block; font-size: 1rem; font-weight: 600; }
+  &__asset-heading > small { display: block; font-size: 0.75rem; margin-top: var(--space-2xs); color: var(--color-muted); overflow-wrap: anywhere; }
+  &__asset-network { display: inline-block; margin-top: var(--space-xs); padding: 0.125rem 0.4375rem; border-radius: 0.375rem; color: var(--color-accent); background: var(--color-surface-tint); font-size: 0.6875rem; line-height: 1.4; overflow-wrap: anywhere; }
+  &__asset-value { min-width: 0; max-width: 11rem; text-align: end; font-variant-numeric: tabular-nums; }
+  &__asset-value strong { display: block; font-size: 1.125rem; font-weight: 600; overflow-wrap: anywhere; letter-spacing: -0.025em; }
+  &__asset-value strong small { font-size: 0.6875rem; font-weight: 400; color: var(--color-muted); margin-inline-start: var(--space-2xs); letter-spacing: 0; }
+  &__asset-value > span { display: block; margin-top: var(--space-xs); color: var(--color-muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+  &__asset-arrow { width: 1rem; height: 1rem; color: var(--color-muted); }
+  &__overview:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 22rem) { padding-inline: var(--space-md); &__asset { grid-template-columns: 2.25rem minmax(0, 1fr) minmax(0, auto); gap: var(--space-xs); padding: var(--space-sm); } &__asset-logo { width: 2.25rem; height: 2.25rem; } &__asset-arrow { display: none; } &__asset-value { max-width: 7.5rem; } }
+  @media (min-width: 48rem) { &__asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @include breakpoint(lg) { max-width: 76rem; margin-inline: auto; padding: var(--space-lg) var(--space-xl) var(--space-2xl); &__overview { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } &__next { flex-direction: column; align-items: flex-start; justify-content: center; padding: var(--space-lg) var(--space-xs); border-bottom: 0; } &__next-copy { flex: none; } &__header { margin-bottom: var(--space-xl); } }
 }
 </style>

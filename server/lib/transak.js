@@ -23,11 +23,11 @@ export function transakClient(config, fetchImpl = fetch, db) {
   const hosts = HOSTS[config.transakEnvironment];
   let cached;
   let refreshing;
-  const request = async (url, init) => {
+  const request = async (url, init, exactAmounts = false) => {
     let response;
     try { response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(20000), ...init }); }
     catch { throw unavailable(); }
-    const body = await response.json().catch(() => null);
+    const body = await (exactAmounts && response.text ? response.text().then(text => JSON.parse(text, (key, value, context) => typeof value === 'number' && ['fiatAmount','cryptoAmount','totalFee'].includes(key) ? context.source : value)) : response.json()).catch(() => null);
     if (!response.ok || !body) throw unavailable();
     return body;
   };
@@ -99,7 +99,7 @@ export function transakClient(config, fetchImpl = fetch, db) {
   const coverage = async sdk => {
     try {
       const [assets, currencies] = await Promise.all([sdk.getSupportedCryptoAssets(), sdk.getSupportedFiatCurrencies()]);
-      return { assets: assets.filter(asset => asset.networkCode === 'base' && ['USDT', 'USDC'].includes(asset.code)), currencies };
+      return { assets: assets.filter(asset => (asset.networkCode === 'base' && ['USDT', 'USDC'].includes(asset.code)) || (asset.code === 'BTC' && asset.networkCode === 'mainnet' && asset.decimals === 8)), currencies };
     } catch { throw unavailable(); }
   };
   return {
@@ -108,9 +108,30 @@ export function transakClient(config, fetchImpl = fetch, db) {
       const [{ assets, currencies }, enabledProducts] = await Promise.all([coverage(coverageProtocol), products()]);
       return {
         environment: config.transakEnvironment, network: 'base', products: enabledProducts,
-        assets: assets.map(asset => ({ symbol: asset.code, decimals: asset.decimals, roundOff: asset.metadata.roundOff, chainId: String(asset.metadata.network.chainId || ''), buy: enabledProducts.includes('BUY') && asset.metadata.isAllowed === true, sell: enabledProducts.includes('SELL') && asset.metadata.isPayInAllowed === true })),
-        fiatCurrencies: currencies.map(fiat => ({ code: fiat.code, decimals: fiat.decimals, buy: enabledProducts.includes('BUY') && fiat.metadata.isAllowed === true, sell: enabledProducts.includes('SELL') && fiat.metadata.isPayOutAllowed === true })),
+        assets: assets.map(asset => ({ symbol: asset.code, network: asset.code === 'BTC' ? 'bitcoin' : 'base', decimals: asset.decimals, roundOff: asset.metadata.roundOff, chainId: String(asset.metadata.network.chainId || ''), buy: enabledProducts.includes('BUY') && asset.metadata.isAllowed === true, sell: enabledProducts.includes('SELL') && asset.metadata.isPayInAllowed === true })),
+        fiatCurrencies: currencies.map(fiat => ({ code: fiat.code, decimals: fiat.decimals, buy: enabledProducts.includes('BUY') && fiat.metadata.isAllowed === true, sell: enabledProducts.includes('SELL') && fiat.metadata.isPayOutAllowed === true, countries: fiat.metadata.supportingCountries || [], paymentMethods: (fiat.metadata.paymentOptions || []).map(method => ({ id: method.id, name: method.name, buy: method.isActive === true, sell: method.isPayOutAllowed === true })) })),
       };
+    },
+    async quotes(body, userIp) {
+      const options = await this.options();
+      const asset = options.assets.find(item => item.symbol === body.cryptoCurrency && (item.network || 'base') === body.network && item[body.kind]);
+      const fiat = options.fiatCurrencies.find(item => item.code === body.fiatCurrency && item[body.kind]);
+      if (!asset || !fiat || !fiat.countries.includes(body.country)) return [];
+      const methods = fiat.paymentMethods.filter(item => item[body.kind]);
+      const results = await Promise.allSettled(methods.slice(0, 12).map(async method => {
+        const url = new URL('/api/v1/pricing/public/quotes', hosts.api);
+        const network = body.network === 'bitcoin' ? 'mainnet' : body.network;
+        const query = { partnerApiKey: config.transakApiKey, fiatCurrency: body.fiatCurrency, cryptoCurrency: body.cryptoCurrency, isBuyOrSell: body.kind.toUpperCase(), network, paymentMethod: method.id, quoteCountryCode: body.country, [body.kind === 'buy' && body.amountType !== 'receive' ? 'fiatAmount' : 'cryptoAmount']: body.amount };
+        for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+        const result = await request(url, { headers: { 'x-api-key': config.transakApiKey, 'x-user-ip': userIp } }, true);
+        const q = result.response;
+        requireValue(q && q.fiatCurrency === body.fiatCurrency && q.cryptoCurrency === body.cryptoCurrency && q.network === network && q.isBuyOrSell === body.kind.toUpperCase() && q.paymentMethod === method.id && atomic(q[body.kind === 'buy' && body.amountType !== 'receive' ? 'fiatAmount' : 'cryptoAmount'], 18) === atomic(body.amount, 18), 'Quote details changed');
+        const amountTo = String(q[body.kind === 'buy' ? 'cryptoAmount' : 'fiatAmount']);
+        atomic(amountTo, 18);
+        if (body.amountType === 'receive') { atomic(q.fiatAmount, fiat.decimals); requireValue(atomic(amountTo, 18) >= atomic(body.amount, 18), 'Insufficient receipt'); }
+        return { ...body, ...(body.amountType === 'receive' ? { requestedAmount: body.amount, amount: String(q.fiatAmount) } : {}), providerCode: 'transak', providerName: 'Transak', gateway: 'transak', environment: config.transakEnvironment, paymentMethod: method.id, paymentMethodName: method.name, amountTo, fee: q.totalFee == null ? null : String(q.totalFee) };
+      }));
+      return results.filter(item => item.status === 'fulfilled').map(item => item.value);
     },
     async createWidget(order, userIp) {
       requireValue((await products()).includes(order.kind.toUpperCase()), 'This product is not enabled for the Transak API key');
@@ -121,13 +142,14 @@ export function transakClient(config, fetchImpl = fetch, db) {
       const fiat = currencies.find(item => item.code === order.fiat_currency);
       requireValue(asset && fiat, 'Unsupported currency or network');
       requireValue(order.kind === 'buy' ? asset.metadata.isAllowed === true && fiat.metadata.isAllowed === true : asset.metadata.isPayInAllowed === true && fiat.metadata.isPayOutAllowed === true, 'This buy/sell pair is unavailable');
-      if (config.transakEnvironment === 'PRODUCTION') requireValue(String(asset.metadata.network.chainId) === '8453' && asset.decimals === 6, 'Unsupported asset network');
+      if (asset.code === 'BTC') requireValue(asset.networkCode === 'mainnet' && asset.decimals === 8, 'Unsupported Bitcoin network');
+      else if (config.transakEnvironment === 'PRODUCTION') requireValue(String(asset.metadata.network.chainId) === '8453' && asset.decimals === 6, 'Unsupported asset network');
       const options = {
         cryptoAsset: asset.code, fiatCurrency: fiat.code,
         ...(order.fiat_amount != null ? { fiatAmount: atomic(order.fiat_amount, fiat.decimals) } : { cryptoAmount: atomic(order.crypto_amount, asset.decimals) }),
         ...(order.kind === 'buy' ? { recipient: order.wallet_address } : {}),
         config: {
-          network: 'base', referrerDomain: config.transakReferrerDomain, partnerOrderId: order.id,
+          network: asset.networkCode, referrerDomain: config.transakReferrerDomain, partnerOrderId: order.id,
           ...(order.kind === 'buy' ? { disableWalletAddressForm: true } : {}),
           ...(order.payment_method ? { paymentMethod: order.payment_method } : {}),
         },

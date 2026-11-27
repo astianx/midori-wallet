@@ -132,13 +132,13 @@ const app = [
         {
           path: 'buy',
           name: 'crypto.buy',
-          meta: { focusedFlow: true },
+          meta: { focusedFlow: true, preserveQueryState: true },
           component: CryptoViewBuy,
         },
         {
           path: 'sell',
           name: 'crypto.sell',
-          meta: { focusedFlow: true },
+          meta: { focusedFlow: true, preserveQueryState: true },
           component: CryptoViewSell,
         },
         {

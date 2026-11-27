@@ -8,7 +8,7 @@ const dismissTop = () => openDialogs.at(-1)?.requestClose();
 
 export default {
   components: { CloseIcon },
-  props: { show: Boolean, title: { type: String, required: true }, description: { type: String, default: '' } },
+  props: { initialFocus: { type: String, default: '' }, show: Boolean, title: { type: String, required: true }, description: { type: String, default: '' } },
   emits: ['close'],
   setup() { return { titleId: `dialog-${useId()}` }; },
   data() { return { previousFocus: null, registered: false }; },
@@ -24,8 +24,8 @@ export default {
         if (!openDialogs.length && this.env.VITE_BUILD_TYPE === 'phonegap') { nativeBack = window.backButtonModal; window.backButtonModal = dismissTop; }
         openDialogs.push(this); this.registered = true;
         dialog.showModal();
-        const target = this.$refs.body.querySelector('[autofocus],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),a[href],[tabindex="0"]') || this.$refs.footer?.querySelector('button:not(:disabled)') || dialog;
-        target.focus({ preventScroll: true });
+        const target = (this.initialFocus && this.$refs.body.querySelector(this.initialFocus)) || this.$refs.body.querySelector('[autofocus],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),a[href],[tabindex="0"]') || this.$refs.footer?.querySelector('button:not(:disabled)') || dialog;
+        target.focus({ preventScroll: !this.initialFocus });
       } else if (!this.show) this.release();
     },
     release() {

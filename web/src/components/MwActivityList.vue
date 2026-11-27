@@ -8,18 +8,18 @@ import MwActivityReceipt from './MwActivityReceipt.vue';
 export default {
   components: { MwAppIcon, MwButton, MwActivityReceipt },
   emits: ['summary'],
-  props: { compact: Boolean, symbol: { type: String, default: '' }, filters: Boolean },
+  props: { walletId: { type: String, default: '' }, compact: Boolean, symbol: { type: String, default: '' }, filters: Boolean },
   data() { const reader = activityReader(this.$account); return { reader: markRaw(reader), feed: reader.state, selected: null, detailLoading: false, detailError: '', selectionGeneration: 0, disposed: false, timer: null, openedHere: false, returnFocus: null }; },
   computed: {
     loading() { return this.feed.loading; },
     loaded() { return this.feed.loaded; },
-    allRecords() { return this.reader.records(); },
+    allRecords() { return this.reader.records().filter(item => !this.walletId || item.walletId === this.walletId); },
     chosenFilters() {
       const query = this.$route.query;
-      return { symbol: this.symbol || (['USDC', 'USDT'].includes(query.asset) ? query.asset : ''), kind: ['send', 'receive', 'buy', 'sell'].includes(query.type) ? query.type : '', state: ['pending', 'checking', 'completed', 'failed', 'refunded'].includes(query.status) ? query.status : '' };
+      return { symbol: this.symbol || (['USDC', 'USDT', 'BTC'].includes(query.asset) ? query.asset : ''), kind: ['send', 'receive', 'buy', 'sell'].includes(query.type) ? query.type : '', state: ['pending', 'checking', 'completed', 'failed', 'refunded'].includes(query.status) ? query.status : '' };
     },
     records() { const result = this.compact ? this.allRecords : filterActivity(this.allRecords, this.chosenFilters); return this.compact ? result.slice(0, 5) : result; },
-    pending() { return this.allRecords.find(item => ['pending', 'checking'].includes(activityGroup(item))); },
+    pending() { return this.allRecords.find(item => item.environment !== 'STAGING' && ['pending', 'checking'].includes(activityGroup(item))); },
     summary() { return { loading: this.loading || !this.loaded, partial: this.partial, pending: !!this.pending }; },
     hasMore() { return this.feed.sources.some(source => source.hasMore); },
     filteredEmpty() { return Object.values(this.chosenFilters).some(Boolean); },
@@ -77,7 +77,7 @@ export default {
 <template>
   <div class="&" :class="{ '&--full': !compact }" :aria-busy="loading">
     <div v-if="filters" class="&__filters">
-      <label>{{ $t('Stablecoins') }}<select :value="chosenFilters.symbol" @change="changeFilter('asset', $event.target.value)"><option value="">{{ $t('All') }}</option><option>USDC</option><option>USDT</option></select></label>
+      <label>{{ $t('Crypto assets') }}<select :value="chosenFilters.symbol" @change="changeFilter('asset', $event.target.value)"><option value="">{{ $t('All') }}</option><option>USDC</option><option>USDT</option><option v-if="$cryptos.some(item => item.crypto.symbol === 'BTC')">BTC</option></select></label>
       <label>{{ $t('Type') }}<select :value="chosenFilters.kind" @change="changeFilter('type', $event.target.value)"><option value="">{{ $t('All') }}</option><option value="send">{{ $t('Sent') }}</option><option value="receive">{{ $t('Received') }}</option><option value="buy">{{ $t('Buy') }}</option><option value="sell">{{ $t('Sell') }}</option></select></label>
       <label>{{ $t('Status') }}<select :value="chosenFilters.state" @change="changeFilter('status', $event.target.value)"><option value="">{{ $t('All') }}</option><option value="pending">{{ $t('Pending') }}</option><option value="checking">{{ $t('Checking') }}</option><option value="completed">{{ $t('Completed') }}</option><option value="failed">{{ $t('Not completed') }}</option><option value="refunded">{{ $t('Refunded') }}</option></select></label>
     </div>
@@ -86,7 +86,7 @@ export default {
     <div v-if="partial" class="&__notice" role="status">{{ $t('Some activity could not be loaded.') }}</div>
     <div v-if="!loading && !records.length && !partial" class="&__empty"><span class="&__empty-icon"><MwAppIcon name="activity" /></span><h3>{{ $t(filteredEmpty ? 'No matching activity' : 'No activity yet') }}</h3><p>{{ $t('Your transfers and orders appear here.') }}</p><MwButton v-if="filters && filteredEmpty" type="primary-link" @click="clearFilters">{{ $t('Reset filter') }}</MwButton><RouterLink v-else :to="{ name: 'add-money' }">{{ $t('Add money') }}<MwAppIcon name="arrow" /></RouterLink></div>
     <div v-if="records.length && !compact" class="&__heading" aria-hidden="true"><span>{{ $t('Type') }}</span><span>{{ $t('Date') }}</span><span>{{ $t('Status') }}</span><span>{{ $t('Amount') }}</span></div>
-    <ul v-if="records.length" class="&__list"><li v-for="(item, index) in records" :key="item.id"><h3 v-if="!compact && (!index || day(item.timestamp) !== day(records[index - 1].timestamp))" class="&__day">{{ day(item.timestamp) }}</h3><button type="button" class="&__row" :data-reference="item.reference" @click="open(item)"><span class="&__icon"><MwAppIcon :name="item.kind === 'buy' ? 'plus' : item.kind === 'receive' ? 'receive' : 'send'" /></span><span class="&__description"><strong>{{ title(item) }}</strong><small :data-tone="group(item)">{{ status(item) }}<span v-if="item.environment === 'STAGING'"> · {{ $t('Test mode') }}</span></small><small v-if="!compact && item.recipientTag" class="&__counterparty">${{ item.recipientTag.replace(/^[$@]/, '') }}</small></span><span v-if="!compact" class="&__date">{{ date(item.timestamp) }}</span><span v-if="!compact" class="&__state">{{ status(item) }}<span v-if="item.environment === 'STAGING'"> · {{ $t('Test mode') }}</span></span><span class="&__values"><strong dir="ltr">{{ $isHiddenBalance ? '••••' : item.amount }}</strong><small>{{ date(item.timestamp) }}</small></span></button></li></ul>
+    <ul v-if="records.length" class="&__list"><li v-for="(item, index) in records" :key="item.id"><h3 v-if="!compact && (!index || day(item.timestamp) !== day(records[index - 1].timestamp))" class="&__day">{{ day(item.timestamp) }}</h3><button type="button" class="&__row" :data-reference="item.reference" @click="open(item)"><span class="&__icon"><MwAppIcon :name="item.kind === 'buy' ? 'plus' : item.kind === 'receive' ? 'receive' : 'send'" /></span><span class="&__description"><strong>{{ title(item) }}</strong><small class="&__status" :data-state="group(item)" :data-tone="group(item)">{{ status(item) }}<span v-if="item.environment === 'STAGING'"> · {{ $t('Test mode') }}</span></small><small v-if="!compact && item.recipientTag" class="&__counterparty">${{ item.recipientTag.replace(/^[$@]/, '') }}</small></span><span v-if="!compact" class="&__date">{{ date(item.timestamp) }}</span><span v-if="!compact" class="&__state">{{ status(item) }}<span v-if="item.environment === 'STAGING'"> · {{ $t('Test mode') }}</span></span><span class="&__values"><strong dir="ltr">{{ $isHiddenBalance ? '••••' : item.amount }}</strong><small>{{ date(item.timestamp) }}</small></span></button></li></ul>
     <div v-if="!compact" class="&__scope"><p>{{ $t('Filters apply to loaded activity. Load more to search older transfers.') }}</p><p v-if="$account.capabilities.ramp">{{ $t('Purchases and sales show the latest 50 orders.') }}</p><p v-if="indexing" role="status">{{ $t('History is still updating. More activity may appear.') }}</p></div>
     <MwButton v-if="!compact && hasMore" type="secondary" :isLoading="loading" @click="load(false)">{{ $t('Load more') }}</MwButton>
     <MwActivityReceipt :show="receiptOpen" :record="selected" :loading="detailLoading" :error="detailError" @close="close" @refresh="syncSelection" />
@@ -105,6 +105,9 @@ export default {
   &__row:hover { background: var(--color-surface-subtle); color: var(--color-ink); border-radius: var(--radius-control); }
   &__icon, &__empty-icon { display: grid; flex: none; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-control); background: var(--color-surface-tint); color: var(--color-accent); }
   &__icon svg { width: 1.125rem; height: 1.125rem; }
+  &__status { display: inline-block !important; width: fit-content; padding: 0.125rem 0.4375rem; border-radius: 0.375rem; background: var(--color-surface-subtle); color: var(--color-muted); }
+  &__status[data-state="pending"], &__status[data-state="checking"] { background: var(--color-warning-surface); color: var(--color-warning); }
+  &__status[data-state="completed"] { background: var(--color-surface-tint); color: var(--color-accent); }
   &__description { flex: 1; min-width: 0; }
   &__description strong, &__values strong { display: block; font-size: 0.8125rem; font-weight: 550; overflow-wrap: anywhere; }
   &__description small, &__values small { display: block; overflow-wrap: anywhere; color: var(--color-muted); font-size: 0.75rem; margin-top: var(--space-2xs); }

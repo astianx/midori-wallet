@@ -16,12 +16,12 @@ export default {
     return { amountValue: undefined, options: null, fiatCurrency: this.$currency, disposed: false, ordersRequest: null, isLoading: false, isLoadingOptions: false, isLoadingOrders: true, isRefreshing: false, error: '', optionsError: '', ordersError: '', feedback: '', request: null, currentOrder: null, selectedOrder: null, detailError: '', detailLoading: false, orders: [], poll: null, online: false, allowed: false };
   },
   computed: {
-    providerAsset() { return this.options?.assets.find(item => item.symbol === this.$wallet.crypto.symbol); },
+    providerAsset() { return this.options?.assets.find(item => item.symbol === this.$wallet.crypto.symbol && (item.network || 'base') === this.$wallet.crypto.platform); },
     currencies() { return (this.options?.fiatCurrencies || []).filter(item => item[this.kind]).map(item => ({ value: item.code, name: item.code })); },
     available() { return this.online && this.allowed && rampAssetSupported(this.options, this.providerAsset, this.kind) && this.currencies.some(item => item.value === this.fiatCurrency); },
-    decimals() { return this.kind === 'buy' ? Math.min(6, this.options?.fiatCurrencies.find(item => item.code === this.fiatCurrency)?.decimals ?? 2) : Math.min(6, this.$wallet.crypto.decimals, this.providerAsset?.roundOff ?? this.$wallet.crypto.decimals); },
+    decimals() { return this.kind === 'buy' ? Math.min(6, this.options?.fiatCurrencies.find(item => item.code === this.fiatCurrency)?.decimals ?? 2) : Math.min(this.$wallet.crypto.decimals, this.providerAsset?.roundOff ?? this.$wallet.crypto.decimals); },
     symbol() { return this.kind === 'buy' ? this.fiatCurrency : this.$wallet.crypto.symbol; },
-    network() { return rampNetwork(this.options?.environment); },
+    network() { return rampNetwork(this.options?.environment, this.providerAsset?.network); },
     canContinue() { return this.available && this.amountValue?.value > 0n && (!this.currentOrder || this.currentOrder.status === 'created'); },
     limited() { return this.options && (!rampAssetSupported(this.options, this.providerAsset, this.kind) || !this.currencies.length); },
   },

@@ -10,6 +10,7 @@ import { resolveBuildUrls } from '../config/environment.js';
 import svgLoader from 'vite-svg-loader';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, loadEnv } from 'vite';
+import { fiatCheckoutOrigins } from '../config/ramp-checkout.js';
 
 
 
@@ -41,6 +42,7 @@ export default defineConfig(({ mode, command }) => {
     base,
     define: Object.fromEntries(Object.entries(env).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)])),
     plugins: [
+      { name: "midori-polyfill-shims", resolveId(id) { const name = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(id)?.[1]; return name ? path.resolve(directory, `node_modules/vite-plugin-node-polyfills/shims/${name}/dist/index.js`) : null; } },
       nodePolyfills({ include: ['buffer','events','process','stream','util'] }),
 
       vue({
@@ -53,7 +55,7 @@ export default defineConfig(({ mode, command }) => {
       svgLoader({ svgo: false }),
       sfcAutoName(),
       { name:'midori-build-info', generateBundle() { this.emitFile({ type:'asset', fileName:'build-info.json', source:JSON.stringify({ product:'Midori Wallet', version:env.VITE_VERSION || '1.0.5', target:env.VITE_BUILD_TYPE || 'web', platform:env.VITE_PLATFORM || 'web', basePath:base, node:process.version, commit:process.env.GITHUB_SHA || 'local', published:false },null,2) }); } },
-      ViteEjsPlugin({ env, sentryCsp }),
+      ViteEjsPlugin({ env, sentryCsp, checkoutFrames: [...fiatCheckoutOrigins, 'https://web-api-v2.changelly.com', 'https://global-stg.transak.com'].join(' ') }),
       ViteMinifyPlugin(),
       ...(isHttps ? [basicSsl()] : []),
       sentryVitePlugin({

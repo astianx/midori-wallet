@@ -34,6 +34,7 @@ export async function createAccount({ app, router }) {
     'toncoin@toncoin': '900',
   };
 
+  let updateGeneration = 0;
   account.on('update', async (context) => {
     if (account.isLocked) return;
     switch (context) {
@@ -57,8 +58,12 @@ export async function createAccount({ app, router }) {
         setSentryConnection();
         break;
       default: {
+        const generation = ++updateGeneration;
+        const wallets = account.wallets();
+        const current = new Map(state.cryptos.value.map(item => [item.crypto._id, item]));
+        state.cryptos.value = wallets.map(wallet => ({ ...current.get(wallet.crypto._id), crypto: wallet.crypto, platform: wallet.platform, balance: wallet.balance, balanceRound: wallet.balance, balanceFiat: undefined, readState: wallet.readState, readAt: wallet.readAt, title: wallet.crypto.symbol, subtitle: cryptoSubtitle(wallet) }));
         const result = [];
-        for (const wallet of account.wallets()) {
+        for (const wallet of wallets) {
           const market = await account.market.getMarket(wallet.crypto._id, state.currency.value);
           if (account.isDummy && dummyBalances[wallet.crypto._id]) {
             Object.defineProperty(wallet, 'balance', {
@@ -94,7 +99,7 @@ export async function createAccount({ app, router }) {
           if (!a.crypto.original && b.crypto.original) return 1;
           return a.crypto.symbol.localeCompare(b.crypto.symbol);
         });
-        if (account.isLocked) return;
+        if (account.isLocked || generation !== updateGeneration) return;
         state.cryptos.value = result;
         state.walletState.value = app.config.globalProperties.$wallet?.state;
 
@@ -105,7 +110,7 @@ export async function createAccount({ app, router }) {
       }
     }
   });
-  account.on('locked', () => { router.rememberDestination(); setSentryUser(false); state.reset(); router.replace({ name: 'unlock' }); });
+  account.on('locked', () => { updateGeneration++; router.rememberDestination(); setSentryUser(false); state.reset(); router.replace({ name: 'unlock' }); });
   account.on('logout', async () => {
     clearNavigationDrafts();
     eventBus.emit('discardRampCheckout');

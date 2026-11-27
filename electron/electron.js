@@ -8,6 +8,7 @@ import menu from './lib/menu.js';
 import openWindow from './lib/openWindow.js';
 import schemes from './dist/schemes.js';
 import updater from './lib/updater.js';
+import { installCheckout } from './lib/checkout.js';
 import { installVault } from './lib/vault.js';
 import { assertCaller, paymentLink } from './lib/security.js';
 import path from 'node:path';
@@ -122,6 +123,7 @@ app.on('window-all-closed', () => {
 app.whenReady().then(() => {
   log.info('app ready');
   installVault();
+  installCheckout();
 
 
   ipcMain.handle('setTheme', (event, theme) => {

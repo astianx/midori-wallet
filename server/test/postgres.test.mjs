@@ -72,11 +72,11 @@ async function publicCall(target, body) {
   return { status: response.status, data };
 }
 
-async function identity() {
+async function identity(profile) {
   const root = makeKey(); const device = makeKey(); const owner = Wallet.createRandom();
   const wallet = await createWalletSession(owner.mnemonic.phrase, { chainId: 8453 });
   const descriptor = wallet.descriptor; wallet.dispose();
-  const body = { walletPublicKey: root.public, devicePublicKey: device.public, descriptor };
+  const body = { walletPublicKey: root.public, devicePublicKey: device.public, descriptor, ...(profile ? { profile } : {}) };
   const { data: options } = await publicCall('/api/v1/registration/options', body);
   const proof = { id: options.id, challenge: options.challenge, walletSignature: signature(root, options.message), deviceSignature: signature(device, options.message), ownerSignature: await owner.signMessage(options.message) };
   const result = await publicCall('/api/v1/registration/verify', proof);
@@ -580,4 +580,45 @@ scenario('live Changelly marketplace excludes staging providers and recovers unc
  const resumed=await api.get(walletId,order.id);assert.equal(resumed.checkoutUrl,'https://buy.moonpay.com/v2/buy?isolated=test');
  assert.equal((await api.get(walletId,order.id)).checkoutUrl,resumed.checkoutUrl);assert.equal(resolutions,1);assert.equal(creates,1);
 
+});
+
+scenario('referral attribution, email storage, owner isolation and truthful reward status', async () => {
+  const inviter = await identity({ email: 'OWNER@example.test', marketingOptIn: false });
+  const alias = 'invite-' + randomBytes(5).toString('hex');
+  await db.query('INSERT INTO tag_reservations(alias,wallet_id) VALUES ($1,$2)', [alias, inviter.session.walletId]);
+  await db.query('INSERT INTO wallet_tags(alias,wallet_id,account_id) VALUES ($1,$2,$3)', [alias, inviter.session.walletId, inviter.session.accountId]);
+  const resolved = await publicCall('/api/v1/referrals/resolve', { tag: '$' + alias });
+  assert.equal(resolved.status, 200);
+  assert.deepEqual(Object.keys(resolved.data).sort(), ['reward','tag']);
+  assert.equal(resolved.data.reward.payoutAvailable, false);
+  const guest = await identity({ email: ' Friend@Example.test ', marketingOptIn: true, referralTag: '$' + alias });
+  const profile = await db.query('SELECT email,marketing_opt_in,consent_at,email_verified_at FROM wallet_profiles WHERE wallet_id=$1', [guest.session.walletId]);
+  assert.equal(profile.rows[0].email, 'friend@example.test');
+  assert.equal(profile.rows[0].marketing_opt_in, true); assert.ok(profile.rows[0].consent_at); assert.equal(profile.rows[0].email_verified_at, null);
+  const list = await inviter.client.request('GET', '/api/v1/referrals');
+  assert.equal((await inviter.client.request('GET', '/api/v1/referrals/notifications')).unread, 1);
+  assert.equal((await guest.client.request('POST', '/api/v1/referrals/seen', { ids: list.referrals.map(item => item.id) })).unread, 0);
+  assert.equal((await inviter.client.request('GET', '/api/v1/referrals/notifications')).unread, 1);
+  assert.equal((await inviter.client.request('POST', '/api/v1/referrals/seen', { ids: list.referrals.map(item => item.id) })).unread, 0);
+  assert.equal(list.counts.registered, 1); assert.equal(list.counts.deposited, 0);
+  assert.equal(list.referrals[0].status, 'registered'); assert.equal(list.referrals[0].email, 'f***@example.test');
+  assert.equal((await guest.client.request('GET', '/api/v1/referrals')).counts.registered, 0);
+  const invalidProfile = await publicCall('/api/v1/registration/options', { ...guest.body, profile: { email: 'invalid', marketingOptIn: true } });
+  assert.equal(invalidProfile.status, 400);
+  const missingTag = await publicCall('/api/v1/referrals/resolve', { tag: 'missing-referral-tag' }); assert.equal(missingTag.status, 404);
+  const payload = { source: 'device', storageConsent: true, contacts: [{ name: 'Friend', emails: ['FRIEND@example.test'], phones: ['+57 (300) 123-4567'] }] };
+  await inviter.client.request('POST', '/api/v1/referral-contacts', payload);
+  await inviter.client.request('POST', '/api/v1/referral-contacts', payload);
+  const saved = await inviter.client.request('GET', '/api/v1/referral-contacts');
+  assert.equal(saved.contacts.length, 1); assert.deepEqual(saved.contacts[0].emails, ['friend@example.test']); assert.deepEqual(saved.contacts[0].phones, ['+573001234567']);
+  assert.equal((await guest.client.request('GET', '/api/v1/referral-contacts')).contacts.length, 0);
+  await assert.rejects(guest.client.request('DELETE', '/api/v1/referral-contacts/' + saved.contacts[0].id), error => error.status === 404);
+  await assert.rejects(inviter.client.request('POST', '/api/v1/referral-contacts', { ...payload, storageConsent: false }), error => error.status === 400);
+  await inviter.client.request('DELETE', '/api/v1/referral-contacts/' + saved.contacts[0].id);
+  assert.equal((await inviter.client.request('GET', '/api/v1/referral-contacts')).contacts.length, 0);
+  const unsignedReward = await fetch(origin + '/api/v1/referrals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'reward_paid' }) });
+  assert.equal(unsignedReward.status, 404);
+  await db.query('UPDATE referrals SET deposit_confirmed_at=clock_timestamp(),deposit_reference=$1 WHERE referred_wallet_id=$2', ['verified-deposit-test', guest.session.walletId]);
+  const deposited = await inviter.client.request('GET', '/api/v1/referrals');
+  assert.equal(deposited.referrals[0].status, 'reward_pending'); assert.equal(deposited.counts.deposited, 1); assert.equal(deposited.counts.rewarded, 0);
 });

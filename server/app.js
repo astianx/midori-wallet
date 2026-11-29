@@ -1,3 +1,4 @@
+import { referralNotifications, markReferralsSeen, referralTag, referralSummary, importContacts, listContacts, deleteContact } from './lib/referrals.js';
 import { rampClientIp } from './lib/ramp-client-ip.js';
 import { evmPaymentService } from './lib/evm-payments.js';
 import { evmGateway } from './lib/evm.js';
@@ -75,6 +76,7 @@ export function createApp({ db, config, webApp, provider, rampProvider, exchange
   app.get('/api/v1/bitcoin/*', route(async (req, res) => { await limitUnauthenticated(db, config, req); res.json(await bitcoin(req.params[0])); }));
 
   const publicPost = (path, action, status = 200) => app.post(path, route(async (req, res) => { await limitUnauthenticated(db, config, req); res.status(status).json(await action(req.body)); }));
+  publicPost('/api/v1/referrals/resolve', async body => { exactKeys(body, ['tag']); const { alias } = await referralTag(db, body.tag); return { tag: alias, reward: { trigger: 'first_deposit', payoutAvailable: false, amount: null } }; });
   publicPost('/api/v1/receipts/verify', body => receipts.verify(db, body));
   publicPost('/api/v1/registration/options', body => wallets.registrationOptions(body));
   publicPost('/api/v1/registration/verify', body => wallets.register(body), 201);
@@ -153,6 +155,12 @@ export function createApp({ db, config, webApp, provider, rampProvider, exchange
   protectedRoute('get', '/api/v1/accounts/:id/ramp/orders', (req, client, principal) => { uuid(req.params.id); return ramp.list(principal.wallet_id, req.params.id); }, 200, false);
   protectedRoute('post', '/api/v1/ramp/orders/:id/session', async (req, client, principal) => { uuid(req.params.id); exactKeys(req.body, []); await limitAttempts(db, `ramp-session:${principal.wallet_id}`, config.rateLimit); return ramp.resume(principal.wallet_id,req.params.id,rampClientIp(req,config)); },200,false);
   protectedRoute('get', '/api/v1/ramp/orders/:id', (req, client, principal) => { uuid(req.params.id); return ramp.get(principal.wallet_id, req.params.id); }, 200, false);
+  protectedRoute('get', '/api/v1/referrals/notifications', (req, client, principal) => referralNotifications(client, principal.wallet_id));
+  protectedRoute('post', '/api/v1/referrals/seen', (req, client, principal) => markReferralsSeen(client, principal.wallet_id, req.body));
+  protectedRoute('get', '/api/v1/referrals', (req, client, principal) => referralSummary(client, principal.wallet_id, req.query));
+  protectedRoute('get', '/api/v1/referral-contacts', (req, client, principal) => listContacts(client, principal.wallet_id));
+  protectedRoute('post', '/api/v1/referral-contacts', (req, client, principal) => importContacts(client, principal.wallet_id, req.body));
+  protectedRoute('delete', '/api/v1/referral-contacts/:id', (req, client, principal) => { uuid(req.params.id); return deleteContact(client, principal.wallet_id, req.params.id); });
   protectedRoute('get', '/api/v1/tag', (req, client, principal) => ownTag(client, principal.wallet_id));
   protectedRoute('post', '/api/v1/tag/options', (req, client, principal) => tagOptions(client, config, principal, req.body));
   protectedRoute('post', '/api/v1/tag/verify', async (req, client, principal) => {

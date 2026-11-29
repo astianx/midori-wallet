@@ -42,7 +42,7 @@ try {
   const plugins = [ ['org.astian.midori.vault',path.join(directory,'plugins/midori-vault')], ['cordova-plugin-inappbrowser','cordova-plugin-inappbrowser@7.0.0'], ['cordova-plugin-customurlscheme','cordova-plugin-customurlscheme@5.0.2'], ['cordova-plugin-fingerprint-aio','cordova-plugin-fingerprint-aio@6.0.1'] ];
   for (const [id, source] of plugins) {
     if (id === 'org.astian.midori.vault' && fs.existsSync(path.join(build,'plugins',id))) {
-      const files = ['plugin.xml','src/android/MidoriVault.java','src/ios/MidoriVault.m'];
+      const files = ['plugin.xml','src/android/MidoriVault.java','src/ios/MidoriVault.m','src/ios/MidoriVault.h'];
       if (files.some(file => !fs.readFileSync(path.join(build,'plugins',id,file)).equals(fs.readFileSync(path.join(source,file))))) run(['plugin','remove',id]);
     }
   }

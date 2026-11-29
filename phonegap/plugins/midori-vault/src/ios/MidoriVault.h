@@ -1,6 +1,10 @@
 #import <Cordova/CDVPlugin.h>
-@interface MidoriVault : CDVPlugin <UIDocumentPickerDelegate>
+#import <ContactsUI/ContactsUI.h>
+@interface MidoriVault : CDVPlugin <UIDocumentPickerDelegate, CNContactPickerDelegate>
 @property(nonatomic, strong) CDVInvokedUrlCommand* fileCommand;
+@property(nonatomic, strong) CDVInvokedUrlCommand* contactsCommand;
+- (void)pickContacts:(CDVInvokedUrlCommand*)command;
+- (void)shareText:(CDVInvokedUrlCommand*)command;
 @property(nonatomic, assign) BOOL exporting;
 @property(nonatomic, strong) NSURL* temporaryFile;
 - (void)saveFile:(CDVInvokedUrlCommand*)command;

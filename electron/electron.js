@@ -10,7 +10,7 @@ import schemes from './dist/schemes.js';
 import updater from './lib/updater.js';
 import { installCheckout } from './lib/checkout.js';
 import { installVault } from './lib/vault.js';
-import { assertCaller, paymentLink } from './lib/security.js';
+import { assertCaller, paymentLink, referralLink } from './lib/security.js';
 import path from 'node:path';
 import {
   APP_HOSTNAME,
@@ -89,13 +89,13 @@ app.on('will-finish-launching', () => {
     if (app.isReady()) {
       openWindow(url);
     } else {
-      startupUrl = paymentLink(url);
+      startupUrl = referralLink(url) ? url : paymentLink(url);
     }
   });
 });
 
 function extractUrlFromArgv(argv) {
-  return argv.find(arg => paymentLink(arg));
+  return argv.find(arg => paymentLink(arg) || referralLink(arg));
 }
 
 function shouldHandlePathname(pathname) {

@@ -7,7 +7,7 @@ export default {
   components: { LogoIcon, MwAppIcon },
   computed: {
     items() { return [{ name: 'home', icon: 'home', label: this.$t('Overview') }, { name: 'activity', icon: 'activity', label: this.$t('Activity') }, { name: 'receive', icon: 'receive', label: this.$t('Receive') }, { name: 'settings', icon: 'user', label: this.$t('Account') }]; },
-    current() { const name = this.$route.name || ''; if (name.includes('receive')) return 'receive'; if (name.includes('history') || name === 'activity') return 'activity'; if (name.startsWith('settings')) return 'settings'; return 'home'; },
+    current() { if (this.$route.meta.navigation) return this.$route.meta.navigation; const name = this.$route.name || ''; if (name.includes('receive')) return 'receive'; if (name.includes('history') || name === 'activity') return 'activity'; if (name.startsWith('settings')) return 'settings'; return 'home'; },
   },
 };
 </script>

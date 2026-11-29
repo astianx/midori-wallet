@@ -1,3 +1,4 @@
+import ReferralsView from '../../views/Referrals/ReferralsView.vue';
 import AppLayout from '../../layouts/AppLayout.vue';
 import ReceiptVerifyView from '../../views/ReceiptVerifyView.vue';
 
@@ -71,6 +72,8 @@ const app = [
       path: 'receive',
       name: 'receive',
       component: ReceiveView,
+    }, {
+      path: 'referrals', name: 'referrals', component: ReferralsView, meta: { navigation: 'settings' },
     }, {
       path: 'settings',
       meta: { navigation: 'settings' },

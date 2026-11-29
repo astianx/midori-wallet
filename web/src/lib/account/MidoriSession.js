@@ -1,3 +1,4 @@
+import { registrationDraft, clearRegistrationDraft } from '../referrals.js';
 import { signEvmTransfer, validateEvmPayment, evmTransactionHash } from '@midori/wallet-core';
 import SparkController from './SparkController.js';
 import { normalizeTagAlias, formatMidoriTag, isTagRecipient } from '../tags.js';
@@ -81,7 +82,7 @@ export default class MidoriSession {
     const recovered = descriptor ? await this.#adapter.restore(walletSeed, descriptor) : await this.#adapter.create(walletSeed);
     const wallet = { descriptor: recovered, signMessage: message => this.#adapter.signMessage(message), dispose: () => this.#adapter.lock() };
     try {
-      const payload = { version: 1, descriptor: wallet.descriptor, walletSeed: encode(walletSeed), deviceSeed: encode(deviceSeed), detailsKey: encode(detailsKey), deviceToken: encode(random()), walletToken: encode(random()) };
+      const payload = { version: 1, profile: registrationDraft(), descriptor: wallet.descriptor, walletSeed: encode(walletSeed), deviceSeed: encode(deviceSeed), detailsKey: encode(detailsKey), deviceToken: encode(random()), walletToken: encode(random()) };
       await this.vault.save(payload, pinHash);
       await this.initialize(payload);
       if (this.connection === 'online') {
@@ -97,7 +98,7 @@ export default class MidoriSession {
     try {
       const walletPublicKey = encode(ed25519.getPublicKey(root));
       const devicePublicKey = encode(ed25519.getPublicKey(this.#deviceSeed));
-      const options = await this.publicClient.request('POST', '/api/v1/registration/options', { walletPublicKey, devicePublicKey, descriptor: this.descriptor });
+      const options = await this.publicClient.request('POST', '/api/v1/registration/options', { walletPublicKey, devicePublicKey, descriptor: this.descriptor, ...(this.#payload.profile ? { profile: this.#payload.profile } : {}) });
       let session;
       try {
         await this.#adapter.restore(this.#walletSeed, this.descriptor);
@@ -110,6 +111,7 @@ export default class MidoriSession {
       this.storage.setItem('_midori_identity', JSON.stringify({ walletId: session.walletId, deviceId: session.deviceId }));
       this.clientStorage.setId(session.deviceId);
       await this.setSession(session);
+      clearRegistrationDraft();
     } finally { root.fill(0); this.#adapter.lock(); }
   }
 

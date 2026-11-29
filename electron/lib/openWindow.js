@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { BrowserWindow, shell } from 'electron';
 import { isDevelopment } from './constants.js';
-import { APP_ORIGIN, isAppUrl, externalUrl, paymentLink, canWriteClipboard } from './security.js';
+import { APP_ORIGIN, isAppUrl, externalUrl, paymentLink, referralLink, canWriteClipboard } from './security.js';
 
 export default function openWindow(value) {
   const deeplink = paymentLink(value);
-  const path = deeplink ? `/bip21/${encodeURIComponent(deeplink)}` : '/';
+  const invitation = referralLink(value);
+  const path = invitation || (deeplink ? `/bip21/${encodeURIComponent(deeplink)}` : '/');
   let mainWindow = BrowserWindow.getAllWindows()[0];
   if (!mainWindow) {
     mainWindow = new BrowserWindow({
@@ -33,7 +34,7 @@ export default function openWindow(value) {
   } else {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
-    if (deeplink) mainWindow.webContents.send('navigate', path);
+    if (deeplink || invitation) mainWindow.webContents.send('navigate', path);
   }
   return mainWindow;
 }

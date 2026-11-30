@@ -14,7 +14,7 @@ The `Midori builds` workflow validates every push and pull request. It can also 
 
 Release tags work from any ref the tag points to (normally a commit already on `main`); `scripts/ci/plan.mjs` treats them independently from the `main`-push policy above.
 
-Signing uses the existing `release-signing` GitHub environment. Its required reviewers and deployment branch restrictions are repository settings; naming an environment in YAML does not configure those rules. Keep its deployment branch restricted to `main` and retain the existing approval rules. Signing is not available to pull requests. Validation never receives the Android keystore.
+Signing uses the existing `release-signing` GitHub environment. Its required reviewers and deployment branch restrictions are repository settings; naming an environment in YAML does not configure those rules. Allow the `main` branch and `v*` tags, retaining the existing approval rules. Signing is not available to pull requests. Validation never receives the Android keystore.
 
 To request a signed build manually:
 
@@ -57,6 +57,16 @@ Linux produces ZIP and DEB; Windows produces its Squirrel installer and update f
 
 Pushing a tag matching `vX.Y.Z` (stable channel) or `vX.Y.Z-beta.N` (beta channel) runs `desktop-release` (the same desktop job, with `MIDORI_BUILD_PROFILE=release`, so installers are branded "Midori Wallet" instead of "Midori Wallet Beta") and `android-release`, then the `release` job:
 
+Keep the root, `electron`, `server`, `web`, and `phonegap` package versions and lockfile root versions synchronized (currently `1.0.6`). `plan` checks them on every run and rejects a tag whose numeric version differs. Beta tags use the same numeric app version (for example, `v1.0.6-beta.1` builds app version `1.0.6`), because Cordova requires a numeric version; the tag and signed manifest identify the beta channel.
+
+Before the next release, update those five packages together, commit the result, and let the PR checks pass:
+
+```sh
+for package in . electron server web phonegap; do
+  npm --prefix "$package" version 1.2.3 --no-git-tag-version --ignore-scripts
+done
+```
+
 ```sh
 git tag v1.2.3   # or v1.2.3-beta.1 for the beta channel
 git push origin v1.2.3
@@ -65,10 +75,12 @@ git push origin v1.2.3
 The `release` job (`release-signing` environment — same required reviewers as Android signing):
 
 1. Downloads the `android-release` and three `desktop-release` artifacts.
-2. Runs `scripts/ci/release.mjs` to pick exactly one installer per platform/arch (APK for `android`, the Squirrel `... Setup.exe` for `win32`, the `.dmg` for `darwin`/`arm64`, the `.deb` for `linux`/`x64`) and the full list of files to upload. It fails if an installer is missing or duplicated.
-3. Runs `scripts/sign-update-manifest.mjs` to build and Ed25519-sign `midori-updates-<channel>.json`, using the `UPDATE_SIGNING_PRIVATE_KEY` secret (PKCS8 PEM, `release-signing` environment). The matching public key is the `MIDORI_UPDATE_PUBLIC_KEY` repository variable, read by `packages/update-core/index.js` on the client.
+2. Runs `scripts/ci/release.mjs` to pick exactly one installer per platform/arch (APK for `android`, the Squirrel `...-Setup.exe` for `win32`, the `.dmg` for `darwin`/`arm64`, the `.deb` for `linux`/`x64`) and the full list of files to upload. It fails if an installer is missing or duplicated, or two uploads have the same basename. Desktop collection replaces spaces with hyphens in installer/ZIP filenames so GitHub download URLs satisfy the client's verification rules. Squirrel `.nupkg` names and `RELEASES` contents remain unchanged.
+3. Runs `scripts/sign-update-manifest.mjs` to build and Ed25519-sign `midori-updates-<channel>.json`, using the `UPDATE_SIGNING_PRIVATE_KEY` secret (PKCS8 PEM, `release-signing` environment). The matching public key is the `MIDORI_UPDATE_PUBLIC_KEY` repository variable. Before uploading, the script checks that the keys match and verifies the signed manifest using the same code as the client.
 4. Publishes (or updates, with `--clobber`) a **draft** GitHub release named after the tag, uploading every installer plus the signed manifest and its `.sig`.
 
-Drafts are intentional: `createGitHubUpdates` filters `!item.draft`, so clients never see the release — and it never backs `MIDORI_UPDATE_PUBLIC_KEY` verification — until someone reviews the draft on GitHub and publishes it. Re-pushing the same tag re-runs the job and overwrites the release assets (`gh release upload --clobber`) but does not move an already-published (non-draft) release back to draft.
+Drafts are intentional: `createGitHubUpdates` filters `!item.draft`, so clients never see the release until someone reviews the draft on GitHub and publishes it. Beta tags create drafts marked as prereleases, which the beta updater requires. A rerun can replace assets on an existing draft, but refuses to modify an already-published release; create a new version instead.
+
+Desktop packages are **not code-signed or notarized**: the Ed25519 manifest authenticates downloads, but is not Windows Authenticode or Apple Developer signing. Android APK/AAB files are signed with the configured keystore.
 
 Run `npm run test:build` and `actionlint .github/workflows/ci.yml` when changing this process. Native toolchains still require validation on their corresponding operating systems.

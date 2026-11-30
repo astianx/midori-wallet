@@ -18,10 +18,10 @@
 // Writes "<out>/midori-updates-<channel>.json" and the matching ".sig" file
 // (base64url signature), both meant to be uploaded as release assets named
 // exactly that way, per update-core's expected asset names.
-import { createHash, createPrivateKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { repository } from '../packages/update-core/index.js';
+import { repository, releaseUrl, verifyManifest } from '../packages/update-core/index.js';
 
 function parseArgs(argv) {
   const result = { assets: [] };
@@ -60,10 +60,13 @@ function main() {
   const privateKeyPem = process.env.UPDATE_SIGNING_PRIVATE_KEY || (args['key-file'] && readFileSync(args['key-file'], 'utf8'));
   if (!privateKeyPem) throw new Error('Set UPDATE_SIGNING_PRIVATE_KEY or pass --key-file');
   const privateKey = createPrivateKey(privateKeyPem);
+  if (privateKey.asymmetricKeyType !== 'ed25519') throw new Error('Update signing requires an Ed25519 key');
+  const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64url');
+  if (process.env.MIDORI_UPDATE_PUBLIC_KEY && process.env.MIDORI_UPDATE_PUBLIC_KEY !== publicKey) throw new Error('Update signing key does not match MIDORI_UPDATE_PUBLIC_KEY');
 
   const assets = args.assets.map(parseAsset).map(({ platform, arch, sha256, size, name }) => ({
     platform, arch, sha256, size,
-    url: `https://github.com/${repository}/releases/download/${tag}/${name}`,
+    url: releaseUrl(`https://github.com/${repository}/releases/download/${tag}/${name}`, tag),
   }));
   const seen = new Set();
   for (const asset of assets) {
@@ -76,6 +79,8 @@ function main() {
   const bytes = Buffer.from(JSON.stringify(manifest));
   if (bytes.length > 65536) throw new Error('Manifest too large');
   const signature = sign(null, bytes, privateKey).toString('base64url');
+  // Use the same verification contract as the client before uploading anything.
+  verifyManifest(bytes, signature, { channel, publicKey }, tag);
 
   const manifestPath = `${out}/midori-updates-${channel}.json`;
   const signaturePath = `${manifestPath}.sig`;

@@ -37,6 +37,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
       - name: Explain build and signing policy
         id: policy
         run: node scripts/ci/plan.mjs
@@ -281,14 +284,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          MIDORI_UPDATE_PUBLIC_KEY: ${{ vars.MIDORI_UPDATE_PUBLIC_KEY }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          TAG="${{ github.ref_name }}"
+          : "${MIDORI_UPDATE_PUBLIC_KEY:?Configure MIDORI_UPDATE_PUBLIC_KEY before releasing}"
           case "$TAG" in *-beta.*) CHANNEL=beta ;; *) CHANNEL=stable ;; esac
           node scripts/ci/release.mjs artifacts/release > artifacts/release-plan.json
           mkdir -p dist/release
           mapfile -t ASSET_ARGS < <(jq -r '.manifestAssets[] | "--asset\nplatform=\(.platform),arch=\(.arch),file=\(.file)"' artifacts/release-plan.json)
           node scripts/sign-update-manifest.mjs --tag "$TAG" --channel "$CHANNEL" --out dist/release "${ASSET_ARGS[@]}"
           mapfile -t UPLOAD_FILES < <(jq -r '.uploads[]' artifacts/release-plan.json)
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "Midori Wallet $TAG" --generate-notes
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if [ "$existing" = false ]; then
+            echo "Refusing to overwrite an already-published release: $TAG" >&2
+            exit 1
+          fi
+          if [ -z "$existing" ]; then
+            prerelease=()
+            if [ "$CHANNEL" = beta ]; then prerelease=(--prerelease); fi
+            gh release create "$TAG" --verify-tag --draft "${prerelease[@]}" --title "Midori Wallet $TAG" --generate-notes
+          fi
           gh release upload "$TAG" "${UPLOAD_FILES[@]}" "dist/release/midori-updates-$CHANNEL.json" "dist/release/midori-updates-$CHANNEL.json.sig" --clobber

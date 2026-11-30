@@ -26,6 +26,7 @@ function filesIn(directory) {
 // update manifest. Pure/testable: no filesystem access.
 export function planReleaseAssets(relativePaths) {
   const uploads = [];
+  const names = new Set();
   const manifestAssets = [];
   const primary = (platform, arch, file) => {
     const key = `${platform}:${arch}`;
@@ -39,7 +40,9 @@ export function planReleaseAssets(relativePaths) {
     if (/\.apk$/.test(name)) primary('android', 'any', file);
     else if (/\.dmg$/.test(name)) primary('darwin', 'arm64', file);
     else if (/\.deb$/.test(name)) primary('linux', 'x64', file);
-    else if (/ Setup\.exe$/.test(name)) primary('win32', 'x64', file);
+    else if (/[ -]Setup\.exe$/.test(name)) primary('win32', 'x64', file);
+    if (names.has(name)) throw new Error(`Duplicate release asset name: ${name}`);
+    names.add(name);
   }
   const missing = ['android:any', 'darwin:arm64', 'linux:x64', 'win32:x64'].filter(key => !manifestAssets.some(asset => `${asset.platform}:${asset.arch}` === key));
   if (missing.length) throw new Error(`Missing release installer for: ${missing.join(', ')}`);

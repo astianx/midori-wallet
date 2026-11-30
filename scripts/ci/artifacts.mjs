@@ -41,8 +41,12 @@ export async function collectArtifacts(target, { root = repository, platform = p
   if (target === 'desktop') files = files.filter(file => /\.(zip|dmg|deb|exe|nupkg)$/.test(file) || path.basename(file) === 'RELEASES');
   const records = [];
   for (const file of files.sort()) {
-    const name = source ? path.relative(source, file) : target === 'android-release' ? `midori-wallet-android-v${pkg.version}${path.extname(file)}` : path.basename(file);
+    let name = source ? path.relative(source, file) : target === 'android-release' ? `midori-wallet-android-v${pkg.version}${path.extname(file)}` : path.basename(file);
+    // GitHub asset names and the signed-update client require URL-safe basenames.
+    // Do not rename .nupkg files: Squirrel's RELEASES file references them verbatim.
+    if (target === 'desktop' && /\.(exe|zip|dmg|deb)$/.test(name)) name = path.join(path.dirname(name), path.basename(name).replace(/\s+/g, '-'));
     const destination = path.join(output, name);
+    if (fs.existsSync(destination)) throw new Error(`Duplicate artifact name: ${name}`);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(file, destination);
     records.push({ path: name.split(path.sep).join('/'), bytes: fs.statSync(destination).size, sha256: await sha256File(destination) });

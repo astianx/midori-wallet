@@ -3,7 +3,7 @@
   "private": true,
   "productName": "Midori Wallet",
   "executableName": "midori-wallet",
-  "version": "1.0.4",
+  "version": "1.0.6",
   "description": "Midori Wallet for USDC and USDT across supported networks",
   "license": "MIT",
   "type": "module",

@@ -458,7 +458,7 @@ scenario('merged marketplace routes publish a matching contract and preserve quo
   try {
     const configuration = await fetch(origin + '/api/v1/config').then(r => r.json());
     validateResponse('GET', '/api/v1/config', 200, configuration);
-    assert.equal(configuration.capabilities.rampProvider, 'marketplace');
+    assert.equal(configuration.capabilities.rampProvider, 'changelly');
     const client = new MidoriClient({ origin, privateKey: user.device.privateKey, session: user.session, fetchImpl: async (url, init) => {
       const response = await fetch(url, init);
       validateResponse(init.method, url.pathname, response.status, await response.clone().json());

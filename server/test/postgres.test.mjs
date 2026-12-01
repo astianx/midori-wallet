@@ -72,11 +72,11 @@ async function publicCall(target, body) {
   return { status: response.status, data };
 }
 
-async function identity() {
+async function identity(profile) {
   const root = makeKey(); const device = makeKey(); const owner = Wallet.createRandom();
   const wallet = await createWalletSession(owner.mnemonic.phrase, { chainId: 8453 });
   const descriptor = wallet.descriptor; wallet.dispose();
-  const body = { walletPublicKey: root.public, devicePublicKey: device.public, descriptor };
+  const body = { walletPublicKey: root.public, devicePublicKey: device.public, descriptor, ...(profile ? { profile } : {}) };
   const { data: options } = await publicCall('/api/v1/registration/options', body);
   const proof = { id: options.id, challenge: options.challenge, walletSignature: signature(root, options.message), deviceSignature: signature(device, options.message), ownerSignature: await owner.signMessage(options.message) };
   const result = await publicCall('/api/v1/registration/verify', proof);
@@ -433,9 +433,49 @@ scenario('Changelly Fiat persists owned destinations, exact sell amounts, retrie
   assert.equal((await service.create(walletId,accountId,request,'127.0.0.1')).id,order.id);assert.equal(creates,1);assert.equal((await service.get(walletId,order.id)).status,'completed');
   const sell=(await service.quote(walletId,accountId,{...body,kind:'sell',amount:'0.00123456'},'127.0.0.1')).quotes[0];loseResponse=true;
   const unknown=await service.create(walletId,accountId,{quoteId:sell.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(unknown.status,'ambiguous');
-  await assert.rejects(service.create(walletId,accountId,{quoteId:sell.id,idempotencyKey:randomUUID()},'127.0.0.1'),{code:'IDEMPOTENCY_CONFLICT'});assert.equal(creates,2);
+  // A fresh key for the same quote recovers the existing order, never a second charge.
+  assert.equal((await service.create(walletId,accountId,{quoteId:sell.id,idempotencyKey:randomUUID()},'127.0.0.1')).id,unknown.id);assert.equal(creates,2);
+  await assert.rejects(service.create(walletId,accountId,{...request,quoteId:sell.id},'127.0.0.1'),{status:400});
   assert.equal((await service.get(walletId,unknown.id)).status,'completed');assert.equal(creates,2);
   const other=changellyFiatService(db,{...cfg,changellyFiatEnabled:false},provider);assert.equal((await other.list(walletId,accountId)).orders.length,2);await assert.rejects(other.quote(walletId,accountId,body,'127.0.0.1'),{code:'RAMP_UNAVAILABLE'});
+});
+
+scenario('merged marketplace routes publish a matching contract and preserve quote ownership', async () => {
+  const user = await identity(), walletId = user.session.walletId, accountId = user.session.accountId;
+  const foreign = await identity();
+  await db.query('INSERT INTO bitcoin_accounts(wallet_id,account_id,address) VALUES($1,$2,$3)', [walletId, accountId, 'bc1qr6ddtxn4k8jmg75ejgqg525wwzmtur7zy0nnr0']);
+  const support = [{ providerCode: 'moonpay', supportedFlows: ['buy','sell'] }];
+  let creates = 0;
+  const provider = {
+    countries: async () => [{ code: 'CO', name: 'Colombia', providers: support }],
+    currencies: async () => [{ type: 'crypto', ticker: 'BTC', network: 'bitcoin', precision: '8', providers: support }, { type: 'fiat', ticker: 'USD', precision: '2', providers: support }],
+    offers: async (_kind, query) => [{ providerCode: 'moonpay', amountFrom: query.amountFrom, paymentMethodOffer: [{ method: 'card', amountExpectedTo: '0.001', fee: '2' }] }],
+    create: async (kind, payload) => { creates++; return { ...payload, type: kind, orderId: randomUUID(), redirectUrl: 'https://buy.moonpay.com/order' }; },
+  };
+  const server = createServer(createApp({ db: apiDb || db, config: { ...config, changellyFiatEnabled: true, changellyFiatEnvironment: 'PRODUCTION', transakEnabled: false }, fiatProvider: provider }));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const configuration = await fetch(origin + '/api/v1/config').then(r => r.json());
+    validateResponse('GET', '/api/v1/config', 200, configuration);
+    assert.equal(configuration.capabilities.rampProvider, 'marketplace');
+    const client = new MidoriClient({ origin, privateKey: user.device.privateKey, session: user.session, fetchImpl: async (url, init) => {
+      const response = await fetch(url, init);
+      validateResponse(init.method, url.pathname, response.status, await response.clone().json());
+      return response;
+    } });
+    const base = `/api/v1/accounts/${accountId}/changelly-fiat`;
+    const input = { kind: 'buy', cryptoCurrency: 'BTC', network: 'bitcoin' };
+    const options = await client.request('POST', base + '/options', input);
+    assert.equal(options.provider, 'marketplace'); assert.ok(options.walletAddress);
+    const result = await client.request('POST', base + '/quotes', { ...input, country: 'CO', fiatCurrency: 'USD', amount: '0.001', amountType: 'receive' });
+    assert.equal(result.quotes.length, 1); assert.equal(result.quotes[0].requestedAmount, '0.001');
+    const order = await client.request('POST', base + '/orders', { quoteId: result.quotes[0].id, idempotencyKey: randomUUID() });
+    assert.equal(order.status, 'awaiting_payment'); assert.equal(creates, 1);
+    assert.equal((await client.request('GET', base + '/orders')).orders[0].id, order.id);
+    await assert.rejects(foreign.client.request('POST', base + '/orders', { quoteId: result.quotes[0].id, idempotencyKey: randomUUID() }), { status: 404 });
+    assert.equal(creates, 1);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 scenario('Spark swaps use native BTC provider tickers and reserve a single withdrawal',async()=>{
@@ -466,4 +506,108 @@ scenario('maintenance removes expired rows; client and API report unavailable Po
   }
   assert.equal((await fetch(origin + '/readyz')).status, 200);
   assert.equal((await alice.client.request('GET', '/api/v1/blobs/metadata')).revision, '4');
+});
+
+
+scenario('net purchases persist the gross charge, reject short receipts, and bind Transak receipt limits', async () => {
+  const { rampMarketplace } = await import('../lib/ramp-marketplace.js');
+  const { rampService } = await import('../lib/ramp.js');
+  const { parseUnits, formatUnits } = await import('ethers');
+  const user = await identity(), walletId = user.session.walletId, accountId = user.session.accountId;
+  const support = [{providerCode:'moonpay',supportedFlows:['buy','sell']}];
+  let drift = false, creates = 0, directCost = '106.50';
+  const fiat = {
+    countries:async()=>[{code:'CO',name:'Colombia',providers:support}],
+    currencies:async()=>[{type:'crypto',ticker:'USDCBASE',network:'base',precision:'6',providers:support},{type:'fiat',ticker:'USD',providers:support}],
+    offers:async(kind,query)=>[{providerCode:'moonpay',amountFrom:query.amountFrom,paymentMethodOffer:[{method:'card',amountExpectedTo:drift?'99':formatUnits((parseUnits(query.amountFrom,2)-350n)*9600n,6),fee:'3.5'}]}],
+    create:async(kind,params)=>{creates++;assert.equal(params.amountFrom,'107.67');assert.equal(params.walletAddress.toLowerCase(),user.descriptor.address.toLowerCase());return{...params,type:kind,orderId:randomUUID(),redirectUrl:'https://web-api-v2.changelly.com/public/f2c/redirect/transactions/'+randomUUID()+'/provider'};},
+  };
+  const body = {kind:'buy',cryptoCurrency:'USDC',network:'base',fiatCurrency:'USD',country:'CO',amount:'100',amountType:'receive'};
+  const direct = {
+    options:async()=>({products:['BUY'],assets:[{symbol:'USDC',network:'base',decimals:6,roundOff:6,buy:true}],fiatCurrencies:[{code:'USD',decimals:2,buy:true,countries:['CO']}]}),
+    quotes:async()=>[{...body,amount:directCost,requestedAmount:'100',amountTo:'100',fee:'3.5',gateway:'transak',providerCode:'transak',paymentMethod:'credit_debit_card',environment:'PRODUCTION'}],
+    createWidget:async row=>{assert.equal(row.fiat_amount,null);assert.equal(parseUnits(String(row.crypto_amount),6),100000000n);return'https://global.transak.com/?sessionId=isolated';},
+  };
+  const cfg = {...config,transakEnabled:true,transakEnvironment:'PRODUCTION',changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'};
+  const service = rampMarketplace(db,cfg,fiat,direct), result = await service.quote(walletId,accountId,body,'127.0.0.1');
+  assert.deepEqual(result.quotes.map(q=>q.amount),['106.50','107.67']);
+  assert.ok(result.quotes.every(q=>parseUnits(q.amountTo,36)>=parseUnits('100',36)));
+  const changelly = result.quotes.find(q=>q.gateway==='changelly');
+  assert.equal(changelly.requestedAmount,'100');
+  drift = true;
+  await assert.rejects(service.create(walletId,accountId,{quoteId:changelly.id,idempotencyKey:randomUUID()},'127.0.0.1'),{code:'QUOTE_EXPIRED'});
+  assert.equal(creates,0);drift=false;
+  const key = {quoteId:changelly.id,idempotencyKey:randomUUID()};
+  const order = await service.create(walletId,accountId,key,'127.0.0.1');
+  assert.equal(order.fiatAmount,'107.67');assert.equal(order.quote.requestedAmount,'100');
+  assert.equal((await service.create(walletId,accountId,key,'127.0.0.1')).id,order.id);assert.equal(creates,1);
+  const transak = result.quotes.find(q=>q.gateway==='transak'), request = {quoteId:transak.id,idempotencyKey:randomUUID()};
+  directCost='107';await assert.rejects(service.create(walletId,accountId,request,'127.0.0.1'),{code:'QUOTE_EXPIRED'});
+  directCost='106.50';const payment = await service.create(walletId,accountId,request,'127.0.0.1');
+  assert.equal(payment.fiatAmount,null);assert.equal(parseUnits(payment.cryptoAmount,6),100000000n);
+  assert.equal(payment.maxFiatAmount,'106.50');assert.equal(payment.minimumCryptoAmount,'100');
+  const resumed = await rampService(db,cfg,direct).resume(walletId,payment.id,'127.0.0.1');
+  assert.equal(resumed.maxFiatAmount,'106.50');assert.equal(resumed.minimumCryptoAmount,'100');
+  await assert.rejects(service.quote(walletId,accountId,{...body,kind:'sell'},'127.0.0.1'),{status:400});
+});
+
+
+scenario('live Changelly marketplace excludes staging providers and recovers uncertain prior orders', async()=>{
+ const {rampMarketplace}=await import('../lib/ramp-marketplace.js');const {randomUUID}=await import('node:crypto');
+ const user=await identity(),walletId=user.session.walletId,accountId=user.session.accountId;
+ const support=[{providerCode:'moonpay',supportedFlows:['buy']}],records=new Map();let creates=0,visible=false;
+ const provider={countries:async()=>[{code:'CO',name:'Colombia',providers:support}],currencies:async()=>[{type:'crypto',ticker:'USDCBASE',network:'base',precision:'6',providers:support},{type:'fiat',ticker:'USD',providers:support}],offers:async()=>[{providerCode:'moonpay',paymentMethodOffer:[{method:'card',amountExpectedTo:'95',fee:'5'}]}],create:async(kind,value)=>{creates++;records.set(value.externalOrderId,{...value,type:kind,orderId:randomUUID(),redirectUrl:'https://web-api-v2.changelly.com/public/f2c/redirect/transactions/'+randomUUID()+'/provider',status:'created'});throw Error('response lost');},orders:async id=>({orders:visible&&records.has(id)?[records.get(id)]:[]})};
+ const direct={options:async()=>{throw Error('Sandbox must not be called')},quotes:async()=>{throw Error('Sandbox must not be called')}};
+ const cfg={...config,transakEnabled:true,transakEnvironment:'STAGING',changellyFiatEnabled:true,changellyFiatEnvironment:'PRODUCTION'};
+ const api=rampMarketplace(db,cfg,provider,direct),body={kind:'buy',cryptoCurrency:'USDC',network:'base',fiatCurrency:'USD',country:'CO',amount:'100'};
+ const options=await api.options(walletId,accountId,{kind:'buy',cryptoCurrency:'USDC',network:'base'});assert.deepEqual(options.providers,['changelly']);
+ const q=(await api.quote(walletId,accountId,body,'127.0.0.1')).quotes[0];const order=await api.create(walletId,accountId,{quoteId:q.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(order.status,'ambiguous');
+ const next=(await api.quote(walletId,accountId,body,'127.0.0.1')).quotes[0];
+ await assert.rejects(api.create(walletId,accountId,{quoteId:next.id,idempotencyKey:randomUUID()},'127.0.0.1'),e=>e.code==='RAMP_ORDER_PENDING'&&e.details.orderId===order.id);assert.equal(creates,1);
+ visible=true;const recovered=await api.create(walletId,accountId,{quoteId:q.id,idempotencyKey:randomUUID()},'127.0.0.1');assert.equal(recovered.id,order.id);assert.equal(recovered.status,'created');assert.ok(recovered.checkoutUrl.startsWith('https://web-api-v2.changelly.com/'));assert.equal(creates,1);
+ let resolutions=0;provider.resolveCheckout=async()=>{resolutions++;return 'https://buy.moonpay.com/v2/buy?isolated=test'};
+ const resumed=await api.get(walletId,order.id);assert.equal(resumed.checkoutUrl,'https://buy.moonpay.com/v2/buy?isolated=test');
+ assert.equal((await api.get(walletId,order.id)).checkoutUrl,resumed.checkoutUrl);assert.equal(resolutions,1);assert.equal(creates,1);
+
+});
+
+scenario('referral attribution, email storage, owner isolation and truthful reward status', async () => {
+  const inviter = await identity({ email: 'OWNER@example.test', marketingOptIn: false });
+  const alias = 'invite-' + randomBytes(5).toString('hex');
+  await db.query('INSERT INTO tag_reservations(alias,wallet_id) VALUES ($1,$2)', [alias, inviter.session.walletId]);
+  await db.query('INSERT INTO wallet_tags(alias,wallet_id,account_id) VALUES ($1,$2,$3)', [alias, inviter.session.walletId, inviter.session.accountId]);
+  const resolved = await publicCall('/api/v1/referrals/resolve', { tag: '$' + alias });
+  assert.equal(resolved.status, 200);
+  assert.deepEqual(Object.keys(resolved.data).sort(), ['reward','tag']);
+  assert.equal(resolved.data.reward.payoutAvailable, false);
+  const guest = await identity({ email: ' Friend@Example.test ', marketingOptIn: true, referralTag: '$' + alias });
+  const profile = await db.query('SELECT email,marketing_opt_in,consent_at,email_verified_at FROM wallet_profiles WHERE wallet_id=$1', [guest.session.walletId]);
+  assert.equal(profile.rows[0].email, 'friend@example.test');
+  assert.equal(profile.rows[0].marketing_opt_in, true); assert.ok(profile.rows[0].consent_at); assert.equal(profile.rows[0].email_verified_at, null);
+  const list = await inviter.client.request('GET', '/api/v1/referrals');
+  assert.equal((await inviter.client.request('GET', '/api/v1/referrals/notifications')).unread, 1);
+  assert.equal((await guest.client.request('POST', '/api/v1/referrals/seen', { ids: list.referrals.map(item => item.id) })).unread, 0);
+  assert.equal((await inviter.client.request('GET', '/api/v1/referrals/notifications')).unread, 1);
+  assert.equal((await inviter.client.request('POST', '/api/v1/referrals/seen', { ids: list.referrals.map(item => item.id) })).unread, 0);
+  assert.equal(list.counts.registered, 1); assert.equal(list.counts.deposited, 0);
+  assert.equal(list.referrals[0].status, 'registered'); assert.equal(list.referrals[0].email, 'f***@example.test');
+  assert.equal((await guest.client.request('GET', '/api/v1/referrals')).counts.registered, 0);
+  const invalidProfile = await publicCall('/api/v1/registration/options', { ...guest.body, profile: { email: 'invalid', marketingOptIn: true } });
+  assert.equal(invalidProfile.status, 400);
+  const missingTag = await publicCall('/api/v1/referrals/resolve', { tag: 'missing-referral-tag' }); assert.equal(missingTag.status, 404);
+  const payload = { source: 'device', storageConsent: true, contacts: [{ name: 'Friend', emails: ['FRIEND@example.test'], phones: ['+57 (300) 123-4567'] }] };
+  await inviter.client.request('POST', '/api/v1/referral-contacts', payload);
+  await inviter.client.request('POST', '/api/v1/referral-contacts', payload);
+  const saved = await inviter.client.request('GET', '/api/v1/referral-contacts');
+  assert.equal(saved.contacts.length, 1); assert.deepEqual(saved.contacts[0].emails, ['friend@example.test']); assert.deepEqual(saved.contacts[0].phones, ['+573001234567']);
+  assert.equal((await guest.client.request('GET', '/api/v1/referral-contacts')).contacts.length, 0);
+  await assert.rejects(guest.client.request('DELETE', '/api/v1/referral-contacts/' + saved.contacts[0].id), error => error.status === 404);
+  await assert.rejects(inviter.client.request('POST', '/api/v1/referral-contacts', { ...payload, storageConsent: false }), error => error.status === 400);
+  await inviter.client.request('DELETE', '/api/v1/referral-contacts/' + saved.contacts[0].id);
+  assert.equal((await inviter.client.request('GET', '/api/v1/referral-contacts')).contacts.length, 0);
+  const unsignedReward = await fetch(origin + '/api/v1/referrals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'reward_paid' }) });
+  assert.equal(unsignedReward.status, 404);
+  await db.query('UPDATE referrals SET deposit_confirmed_at=clock_timestamp(),deposit_reference=$1 WHERE referred_wallet_id=$2', ['verified-deposit-test', guest.session.walletId]);
+  const deposited = await inviter.client.request('GET', '/api/v1/referrals');
+  assert.equal(deposited.referrals[0].status, 'reward_pending'); assert.equal(deposited.counts.deposited, 1); assert.equal(deposited.counts.rewarded, 0);
 });

@@ -1,6 +1,7 @@
 <script>
 import MwSteps from '../../components/MwSteps.vue';
 
+import AuthStepEmail from './AuthStepEmail.vue';
 import AuthStepBiometry from './AuthStepBiometry.vue';
 import AuthStepIndex from './AuthStepIndex.vue';
 import AuthStepLogin from './AuthStepLogin.vue';
@@ -20,6 +21,7 @@ export default {
   beforeUnmount() { handoffs.get(this)?.clear(); handoffs.delete(this); clearRecovery(); },
   steps: {
     index: AuthStepIndex,
+    email: AuthStepEmail,
     passphraseGeneration: AuthStepPassphraseGeneration,
     passphrase: AuthStepPassphrase,
     passphraseConfirmation: AuthStepPassphraseConfirmation,

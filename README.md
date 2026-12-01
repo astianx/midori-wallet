@@ -41,6 +41,27 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). The API listens on port 8080 by default. This setup targets Base mainnet and leaves transaction submission and gas sponsorship disabled. Payment provider settings live in the [server environment example](server/.env.example).
 
+## Fiat marketplace and referrals
+
+Enabling `CHANGELLY_FIAT_ENABLED` exposes the fiat marketplace, comparing
+Changelly partners with direct Transak quotes when enabled and compatible with
+the configured environment. Production offers are not mixed with staging ones.
+Keep provider credentials server-side; embedding MoonPay additionally requires
+authorized origins and `VITE_CHANGELLY_MOONPAY_IFRAME_ENABLED=true`. Otherwise its
+web checkout uses a separate payment window. The existing network catalog and
+USDC-only sending restrictions are unchanged.
+
+The referral flow records the registration email and optional marketing choice.
+Contacts are stored only after explicit selection and confirmation. Reward
+payouts and first-deposit rewards remain **coming soon**, not an enabled payout
+system.
+
+Before deploying this integration, apply migrations 015–017 and refresh the
+runtime-role grants using the existing bootstrap tooling. Check for duplicate
+`quote_id` values in existing `changelly_fiat_orders` before creating migration
+015's unique index; do not delete financial orders automatically to make a
+migration pass. Merging source does not apply migrations or deploy the API.
+
 ## Build for each platform
 
 | Target | Command | Requirements and output |

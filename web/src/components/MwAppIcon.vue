@@ -1,5 +1,12 @@
 <script>
 const paths = {
+  card: 'M3 5h18v14H3ZM3 10h18M7 15h3',
+  bank: 'm3 9 9-6 9 6H3Zm2 3v6m5-6v6m4-6v6m5-6v6M3 21h18',
+  wallet: 'M4 6h15v14H4V6Zm0 0V3h12v3m5 5h-6v5h6Z',
+  chevron: 'm9 5 7 7-7 7',
+  external: 'M14 3h7v7m0-7L10 14M9 3H3v18h18v-6',
+  shield: 'm12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Zm-4 9 3 3 5-6',
+
   home: 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
   activity: 'M4 5h16M4 12h10M4 19h7m6-5 4 3-4 3m4-3h-7',
   receive: 'M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',

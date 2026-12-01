@@ -28,6 +28,7 @@ export default class MidoriWallet {
   fiatOrders() { return this.#session.fiatOrders(); }
   fiatOrder(id) { return this.#session.fiatOrder(id); }
   rampOptions() { return this.#session.rampOptions(); }
+  resumeRamp(id) { return this.#session.resumeRamp(id); }
   rampOrders() { return this.#session.rampOrders(); }
   issueReceipt(source, reference) { return this.#session.issueReceipt(source, reference); }
   rampOrder(id) { return this.#session.rampOrder(id); }

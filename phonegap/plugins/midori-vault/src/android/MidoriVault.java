@@ -1,5 +1,10 @@
 package org.astian.midori.vault;
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.ContactsContract;
+import java.util.LinkedHashMap;
 import android.content.Intent;
 import android.content.ClipData;
 import android.net.Uri;
@@ -23,6 +28,41 @@ import org.apache.cordova.CordovaPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 public final class MidoriVault extends CordovaPlugin {
+  private CallbackContext contactsCallback;
+  private static final int CONTACTS_PERMISSION = 7124;
+  private void readContacts() {
+    cordova.getThreadPool().execute(() -> {
+      CallbackContext callback = contactsCallback;
+      try {
+        LinkedHashMap<String, JSONObject> contacts = new LinkedHashMap<>();
+        String[] columns = {ContactsContract.Data.CONTACT_ID, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1};
+        String selection = ContactsContract.Data.MIMETYPE + " IN (?,?)";
+        String[] types = {ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE};
+        try (Cursor cursor = cordova.getActivity().getContentResolver().query(ContactsContract.Data.CONTENT_URI, columns, selection, types, ContactsContract.Data.DISPLAY_NAME_PRIMARY + " ASC")) {
+          while (cursor != null && cursor.moveToNext()) {
+            String id = cursor.getString(0);
+            JSONObject contact = contacts.get(id);
+            if (contact == null) {
+              contact = new JSONObject();
+              String name = cursor.getString(1);
+              contact.put("name", name == null ? "" : name.substring(0, Math.min(name.length(),120)));
+              contact.put("email", new JSONArray()); contact.put("tel", new JSONArray()); contacts.put(id, contact);
+            }
+            String value = cursor.getString(3);
+            JSONArray values = contact.getJSONArray(types[0].equals(cursor.getString(2)) ? "email" : "tel");
+            if (value != null && value.length() <= 254 && values.length() < 10) values.put(value);
+          }
+        }
+        callback.success(new JSONArray(contacts.values()));
+      } catch (Exception error) { callback.error("Contacts unavailable"); }
+      finally { contactsCallback = null; }
+    });
+  }
+  @Override public void onRequestPermissionResult(int requestCode, String[] permissions, int[] results) {
+    if (requestCode != CONTACTS_PERMISSION || contactsCallback == null) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) readContacts();
+    else { contactsCallback.error("Contacts permission denied"); contactsCallback = null; }
+  }
   private CallbackContext receiptCallback;
   private byte[] receiptBytes;
   private static final int SAVE_RECEIPT = 7122, SHARE_RECEIPT = 7123;
@@ -38,6 +78,22 @@ public final class MidoriVault extends CordovaPlugin {
     return generator.generateKey();
   }
   @Override public boolean execute(String action, JSONArray args, CallbackContext callback) {
+    if (action.equals("pickContacts")) {
+      if (contactsCallback != null) { callback.error("Contacts already open"); return true; }
+      contactsCallback = callback;
+      if (cordova.hasPermission(Manifest.permission.READ_CONTACTS)) readContacts();
+      else cordova.requestPermission(this, CONTACTS_PERMISSION, Manifest.permission.READ_CONTACTS);
+      return true;
+    }
+    if (action.equals("shareText")) {
+      try {
+        String text = args.getString(0);
+        if (text.length() > 4096) throw new Exception();
+        Intent send = new Intent(Intent.ACTION_SEND); send.setType("text/plain"); send.putExtra(Intent.EXTRA_TEXT, text);
+        cordova.getActivity().runOnUiThread(() -> { try { cordova.getActivity().startActivity(Intent.createChooser(send, null)); callback.success(); } catch (Exception error) { callback.error("Share unavailable"); } });
+      } catch (Exception error) { callback.error("Share unavailable"); }
+      return true;
+    }
     if (action.equals("shareReceipt") || action.equals("saveReceipt")) {
       if (receiptCallback != null) { callback.error("Receipt action already open"); return true; }
       try {

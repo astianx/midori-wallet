@@ -1,3 +1,4 @@
+import { registrationProfile, saveRegistrationProfile } from './referrals.js';
 import { randomUUID } from 'node:crypto';
 import { verifyMessage } from 'ethers';
 import { ApiError, exactKeys, requireValue, unauthorized } from './errors.js';
@@ -8,10 +9,12 @@ import { consumeChallenge, createSession, issueChallenge, lockDevice, lockWallet
 export function walletService(db, config) {
   return {
     async registrationOptions(body) {
-      exactKeys(body, ['walletPublicKey', 'devicePublicKey', 'descriptor']);
+      exactKeys(body, ['walletPublicKey', 'devicePublicKey', 'descriptor'], ['profile']);
       publicKey(body.walletPublicKey); publicKey(body.devicePublicKey); validateDescriptor(body.descriptor);
       requireValue(body.walletPublicKey !== body.devicePublicKey, 'Use distinct identity and device keys');
-      return issueChallenge(db, config, 'register', body);
+      const context = { ...body };
+      if (body.profile !== undefined) context.profile = await registrationProfile(db, body.profile);
+      return issueChallenge(db, config, 'register', context);
     },
     async register(body) {
       exactKeys(body, ['id', 'challenge', 'walletSignature', 'deviceSignature', 'ownerSignature']);
@@ -27,6 +30,7 @@ export function walletService(db, config) {
         await client.query('INSERT INTO devices(id,wallet_id,public_key) VALUES ($1,$2,$3)', [deviceId, walletId, context.devicePublicKey]);
         await client.query('INSERT INTO chain_accounts(id,wallet_id,chain_id,address,owner_address,account_index,descriptor) VALUES ($1,$2,8453,$3,$4,$5,$6)', [accountId, walletId, context.descriptor.address.toLowerCase(), context.descriptor.ownerAddress.toLowerCase(), context.descriptor.index, context.descriptor]);
         await client.query('INSERT INTO account_assets(account_id,chain_id,contract) SELECT $1,chain_id,contract FROM asset_registry WHERE enabled', [accountId]);
+        await saveRegistrationProfile(client, walletId, context.profile);
         return { ...await createSession(client, config, { id: deviceId, wallet_id: walletId }), accountId };
       });
       if (!result) throw unauthorized();

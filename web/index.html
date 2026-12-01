@@ -32,7 +32,7 @@
         <%= env.VITE_API_CSP_TOR %>
         <% } %>
 ;
-      frame-src https://global-stg.transak.com https://global.transak.com;
+      frame-src <%= checkoutFrames %>;
       object-src 'none';
       base-uri 'none';
       form-action 'none';

@@ -1,3 +1,4 @@
+import ReferralsView from '../../views/Referrals/ReferralsView.vue';
 import AppLayout from '../../layouts/AppLayout.vue';
 import ReceiptVerifyView from '../../views/ReceiptVerifyView.vue';
 
@@ -72,6 +73,8 @@ const app = [
       name: 'receive',
       component: ReceiveView,
     }, {
+      path: 'referrals', name: 'referrals', component: ReferralsView, meta: { navigation: 'settings' },
+    }, {
       path: 'settings',
       meta: { navigation: 'settings' },
       children: [{
@@ -132,13 +135,13 @@ const app = [
         {
           path: 'buy',
           name: 'crypto.buy',
-          meta: { focusedFlow: true },
+          meta: { focusedFlow: true, preserveQueryState: true },
           component: CryptoViewBuy,
         },
         {
           path: 'sell',
           name: 'crypto.sell',
-          meta: { focusedFlow: true },
+          meta: { focusedFlow: true, preserveQueryState: true },
           component: CryptoViewSell,
         },
         {

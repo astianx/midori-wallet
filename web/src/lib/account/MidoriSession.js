@@ -1,3 +1,4 @@
+import { registrationDraft, clearRegistrationDraft } from '../referrals.js';
 import { signEvmTransfer, validateEvmPayment, evmTransactionHash } from '@midori/wallet-core';
 import SparkController from './SparkController.js';
 import { normalizeTagAlias, formatMidoriTag, isTagRecipient } from '../tags.js';
@@ -81,7 +82,7 @@ export default class MidoriSession {
     const recovered = descriptor ? await this.#adapter.restore(walletSeed, descriptor) : await this.#adapter.create(walletSeed);
     const wallet = { descriptor: recovered, signMessage: message => this.#adapter.signMessage(message), dispose: () => this.#adapter.lock() };
     try {
-      const payload = { version: 1, descriptor: wallet.descriptor, walletSeed: encode(walletSeed), deviceSeed: encode(deviceSeed), detailsKey: encode(detailsKey), deviceToken: encode(random()), walletToken: encode(random()) };
+      const payload = { version: 1, profile: registrationDraft(), descriptor: wallet.descriptor, walletSeed: encode(walletSeed), deviceSeed: encode(deviceSeed), detailsKey: encode(detailsKey), deviceToken: encode(random()), walletToken: encode(random()) };
       await this.vault.save(payload, pinHash);
       await this.initialize(payload);
       if (this.connection === 'online') {
@@ -97,7 +98,7 @@ export default class MidoriSession {
     try {
       const walletPublicKey = encode(ed25519.getPublicKey(root));
       const devicePublicKey = encode(ed25519.getPublicKey(this.#deviceSeed));
-      const options = await this.publicClient.request('POST', '/api/v1/registration/options', { walletPublicKey, devicePublicKey, descriptor: this.descriptor });
+      const options = await this.publicClient.request('POST', '/api/v1/registration/options', { walletPublicKey, devicePublicKey, descriptor: this.descriptor, ...(this.#payload.profile ? { profile: this.#payload.profile } : {}) });
       let session;
       try {
         await this.#adapter.restore(this.#walletSeed, this.descriptor);
@@ -110,6 +111,7 @@ export default class MidoriSession {
       this.storage.setItem('_midori_identity', JSON.stringify({ walletId: session.walletId, deviceId: session.deviceId }));
       this.clientStorage.setId(session.deviceId);
       await this.setSession(session);
+      clearRegistrationDraft();
     } finally { root.fill(0); this.#adapter.lock(); }
   }
 
@@ -311,18 +313,20 @@ export default class MidoriSession {
   async fiatOrders() { return this.client.request('GET', `/api/v1/accounts/${this.account.id}/changelly-fiat/orders`); }
   async fiatOrder(id) { return this.client.request('GET', `/api/v1/changelly-fiat/orders/${id}`); }
   async rampOptions() { return this.client.request('GET', '/api/v1/ramp/options'); }
+  async resumeRamp(id) { return this.client.request('POST', `/api/v1/ramp/orders/${id}/session`, {}); }
   async reviewRamp(request) {
     if (!this.session || !this.account?.id) throw Object.assign(new Error(), { code: 'NETWORK_UNCONFIRMED' });
     return this.client.request('POST', `/api/v1/accounts/${this.account.id}/ramp/orders`, request);
   }
   async rampOrders() {
     if (!this.session || !this.account?.id) return { orders: [] };
+    if (this.config.capabilities.rampProvider === 'marketplace') return this.fiatOrders();
     const legacy = await this.client.request('GET', `/api/v1/accounts/${this.account.id}/ramp/orders`);
     if (this.config.capabilities.rampProvider !== 'changelly') return legacy;
     const current = await this.fiatOrders(); return { orders: [...legacy.orders,...current.orders].sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) };
   }
   async issueReceipt(source, reference) { return this.client.request('POST', `/api/v1/accounts/${this.account.id}/receipts`, { source, reference }); }
-  async rampOrder(id) { if (this.config.capabilities.rampProvider === 'changelly') { try { return await this.fiatOrder(id); } catch (error) { if (error.status !== 404) throw error; } } return this.client.request('GET', `/api/v1/ramp/orders/${id}`); }
+  async rampOrder(id) { if (['changelly', 'marketplace'].includes(this.config.capabilities.rampProvider)) { try { return await this.fiatOrder(id); } catch (error) { if (error.status !== 404) throw error; } } return this.client.request('GET', `/api/v1/ramp/orders/${id}`); }
 
   async signDappRequest(method, data, pinHash, stillApproved = () => true) {
     if (!this.#payload || !stillApproved()) throw new Error('Wallet is locked');

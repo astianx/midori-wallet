@@ -37,6 +37,7 @@ export default {
   mounted() { if (this.$account.capabilities.ramp) this.loadOptions(); },
   beforeUnmount() { this.disposed = true; },
   methods: {
+    marketplaceAsset(item) { return ({ base: 'USDC', ethereum: 'USDT', bitcoin: 'BTC', spark: 'BTC' })[item.crypto.platform] === item.crypto.symbol; },
     canUseRamp(kind) {
       if (this.$account.capabilities.rampProvider === 'changelly') return !!this.$account.capabilities.ramp;
       return !!this.$account.capabilities.ramp && !!this.options?.products.includes(kind.toUpperCase())

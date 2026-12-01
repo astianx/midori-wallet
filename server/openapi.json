@@ -3672,6 +3672,904 @@
         }
       }
     },
+    "/api/v1/referrals/resolve": {
+      "post": {
+        "operationId": "Resolveareferraltagwithoutexposingaccountidentifiers",
+        "summary": "Resolve a referral tag without exposing account identifiers",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tag": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                      "description": "Canonical alias without a prefix; display as $alias."
+                    },
+                    "reward": {
+                      "$ref": "#/components/schemas/ReferralReward"
+                    }
+                  },
+                  "required": [
+                    "tag",
+                    "reward"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tag": {
+                    "type": "string",
+                    "maxLength": 65,
+                    "description": "Alias with optional $ prefix; legacy @ and unprefixed aliases remain accepted. Trimmed and normalized to lowercase."
+                  }
+                },
+                "required": [
+                  "tag"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referrals/notifications": {
+      "get": {
+        "operationId": "Unreadownreferralregistrations",
+        "summary": "Unread own referral registrations",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "unread": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unread"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referrals/seen": {
+      "post": {
+        "operationId": "Markdisplayedownregistrationsasreadwithoutacknowledgingconcurrentarrivals",
+        "summary": "Mark displayed own registrations as read without acknowledging concurrent arrivals",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "unread": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unread"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referrals": {
+      "get": {
+        "operationId": "Ownreferralswithpersistedregistrationanddepositstatus",
+        "summary": "Own referrals with persisted registration and deposit status",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/referral-contacts": {
+      "get": {
+        "operationId": "Ownsavedinvitationcontactsmaximum1000",
+        "summary": "Own saved invitation contacts, maximum 1000",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contacts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ReferralContact"
+                      }
+                    }
+                  },
+                  "required": [
+                    "contacts"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "Importselectedcontactswithexplicitstorageconsentdoesnotimplyrecipientmarketingconsent",
+        "summary": "Import selected contacts with explicit storage consent; does not imply recipient marketing consent",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "saved"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contacts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "$ref": "#/components/schemas/ReferralContactInput"
+                    }
+                  },
+                  "source": {
+                    "enum": [
+                      "device",
+                      "manual"
+                    ]
+                  },
+                  "storageConsent": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "contacts",
+                  "source",
+                  "storageConsent"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referral-contacts/{id}": {
+      "delete": {
+        "operationId": "Deleteanowninvitationcontact",
+        "summary": "Delete an own invitation contact",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tag": {
       "get": {
         "operationId": "OwnregisteredMidoritag",
@@ -6442,6 +7340,136 @@
         }
       }
     },
+    "/api/v1/ramp/orders/{id}/session": {
+      "post": {
+        "operationId": "Openafreshcheckoutsessionforanexistingownorder",
+        "summary": "Open a fresh checkout session for an existing own order",
+        "security": [
+          {
+            "Session": [],
+            "Timestamp": [],
+            "Nonce": [],
+            "Signature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiatOrderWithWidget"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired, consumed or invalid authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or foreign resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Duplicate, replay or revision conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Chain unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ramp/orders/{id}": {
       "get": {
         "operationId": "Trackabuysellorder",
@@ -7097,8 +8125,8 @@
     },
     "/api/v1/accounts/{id}/changelly-fiat/options": {
       "post": {
-        "operationId": "GetChangellyFiatoptions",
-        "summary": "Get Changelly Fiat options",
+        "operationId": "Getfiatmarketplaceoptions",
+        "summary": "Get fiat marketplace options",
         "security": [
           {
             "Session": [],
@@ -7234,7 +8262,8 @@
                     "enum": [
                       "bitcoin",
                       "spark",
-                      "base"
+                      "base",
+                      "ethereum"
                     ]
                   }
                 },
@@ -7252,8 +8281,8 @@
     },
     "/api/v1/accounts/{id}/changelly-fiat/quotes": {
       "post": {
-        "operationId": "QuoteChangellyFiatorder",
-        "summary": "Quote Changelly Fiat order",
+        "operationId": "Quotefiatmarketplaceorder",
+        "summary": "Quote fiat marketplace order",
         "security": [
           {
             "Session": [],
@@ -7286,10 +8315,14 @@
                       "items": {
                         "$ref": "#/components/schemas/ChangellyFiatQuote"
                       }
+                    },
+                    "partial": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "quotes"
+                    "quotes",
+                    "partial"
                   ],
                   "additionalProperties": false
                 }
@@ -7391,8 +8424,8 @@
     },
     "/api/v1/accounts/{id}/changelly-fiat/orders": {
       "post": {
-        "operationId": "CreateChangellyFiatorder",
-        "summary": "Create Changelly Fiat order",
+        "operationId": "Createfiatmarketplaceorder",
+        "summary": "Create fiat marketplace order",
         "security": [
           {
             "Session": [],
@@ -7418,7 +8451,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChangellyFiatOrder"
+                  "$ref": "#/components/schemas/MarketplaceOrder"
                 }
               }
             }
@@ -7531,8 +8564,8 @@
         }
       },
       "get": {
-        "operationId": "ListChangellyFiatorders",
-        "summary": "List Changelly Fiat orders",
+        "operationId": "Listfiatmarketplaceorders",
+        "summary": "List fiat marketplace orders",
         "security": [
           {
             "Session": [],
@@ -7563,7 +8596,7 @@
                     "orders": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/ChangellyFiatOrder"
+                        "$ref": "#/components/schemas/MarketplaceOrder"
                       }
                     }
                   },
@@ -7660,8 +8693,8 @@
     },
     "/api/v1/changelly-fiat/orders/{id}": {
       "get": {
-        "operationId": "GetChangellyFiatorder",
-        "summary": "Get Changelly Fiat order",
+        "operationId": "Getfiatmarketplaceorder",
+        "summary": "Get fiat marketplace order",
         "security": [
           {
             "Session": [],
@@ -7687,7 +8720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChangellyFiatOrder"
+                  "$ref": "#/components/schemas/MarketplaceOrder"
                 }
               }
             }
@@ -8118,6 +9151,10 @@
                     "type": "string",
                     "pattern": "^(0|[1-9][0-9]{0,77})$",
                     "description": "Exact uint256 in base units; never a JSON number"
+                  },
+                  "exchangeOrderId": {
+                    "type": "string",
+                    "format": "uuid"
                   }
                 },
                 "required": [
@@ -9281,12 +10318,37 @@
           },
           "descriptor": {
             "$ref": "#/components/schemas/Descriptor"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/RegistrationProfile"
           }
         },
         "required": [
           "walletPublicKey",
           "devicePublicKey",
           "descriptor"
+        ],
+        "additionalProperties": false
+      },
+      "RegistrationProfile": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "marketingOptIn": {
+            "type": "boolean"
+          },
+          "referralTag": {
+            "type": "string",
+            "maxLength": 65
+          }
+        },
+        "required": [
+          "email",
+          "marketingOptIn"
         ],
         "additionalProperties": false
       },
@@ -9909,7 +10971,8 @@
                 "type": "string",
                 "enum": [
                   "changelly",
-                  "transak"
+                  "transak",
+                  "marketplace"
                 ]
               },
               "evm": {
@@ -10387,6 +11450,200 @@
           "hasMore",
           "cursor",
           "indexing"
+        ],
+        "additionalProperties": false
+      },
+      "ReferralReward": {
+        "type": "object",
+        "properties": {
+          "trigger": {
+            "const": "first_deposit"
+          },
+          "payoutAvailable": {
+            "const": false
+          },
+          "amount": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "trigger",
+          "payoutAvailable",
+          "amount"
+        ],
+        "additionalProperties": false
+      },
+      "ReferralEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "depositConfirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "rewardPaidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "enum": [
+              "registered",
+              "reward_pending",
+              "reward_paid"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "alias",
+          "email",
+          "registeredAt",
+          "depositConfirmedAt",
+          "rewardPaidAt",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ReferralSummary": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "type": "object",
+            "properties": {
+              "registered": {
+                "type": "integer"
+              },
+              "unread": {
+                "type": "integer"
+              },
+              "deposited": {
+                "type": "integer"
+              },
+              "rewarded": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "registered",
+              "unread",
+              "deposited",
+              "rewarded"
+            ],
+            "additionalProperties": false
+          },
+          "referrals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferralEntry"
+            }
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reward": {
+            "$ref": "#/components/schemas/ReferralReward"
+          }
+        },
+        "required": [
+          "counts",
+          "referrals",
+          "cursor",
+          "reward"
+        ],
+        "additionalProperties": false
+      },
+      "ReferralContactInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "emails": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            }
+          },
+          "phones": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          }
+        },
+        "required": [
+          "name",
+          "emails",
+          "phones"
+        ],
+        "additionalProperties": false
+      },
+      "ReferralContact": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "emails": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254
+            }
+          },
+          "phones": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "emails",
+          "phones"
         ],
         "additionalProperties": false
       },
@@ -10946,6 +12203,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "minimumCryptoAmount": {
+            "type": "string"
+          },
+          "maxFiatAmount": {
+            "type": "string"
           }
         },
         "required": [
@@ -11067,6 +12330,12 @@
           "widgetUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "minimumCryptoAmount": {
+            "type": "string"
+          },
+          "maxFiatAmount": {
+            "type": "string"
           }
         },
         "required": [
@@ -11634,7 +12903,8 @@
             "enum": [
               "bitcoin",
               "spark",
-              "base"
+              "base",
+              "ethereum"
             ]
           },
           "fiatCurrency": {
@@ -11648,6 +12918,9 @@
           },
           "amount": {
             "type": "string"
+          },
+          "amountType": {
+            "const": "receive"
           }
         },
         "required": [
@@ -11664,7 +12937,10 @@
         "type": "object",
         "properties": {
           "provider": {
-            "const": "changelly"
+            "enum": [
+              "changelly",
+              "marketplace"
+            ]
           },
           "environment": {
             "enum": [
@@ -11719,7 +12995,9 @@
                   "type": "string"
                 },
                 "decimals": {
-                  "const": 2
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
                 }
               },
               "required": [
@@ -11728,6 +13006,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "walletAddress": {
+            "type": "string"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "partial": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -11758,7 +13048,8 @@
             "enum": [
               "bitcoin",
               "spark",
-              "base"
+              "base",
+              "ethereum"
             ]
           },
           "fiatCurrency": {
@@ -11792,6 +13083,33 @@
             "type": "string"
           },
           "fee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amountType": {
+            "const": "receive"
+          },
+          "requestedAmount": {
+            "type": "string"
+          },
+          "gateway": {
+            "enum": [
+              "changelly",
+              "transak"
+            ]
+          },
+          "environment": {
+            "enum": [
+              "STAGING",
+              "PRODUCTION"
+            ]
+          },
+          "providerName": {
+            "type": "string"
+          },
+          "paymentMethodName": {
             "type": "string"
           }
         },
@@ -11832,7 +13150,8 @@
             "enum": [
               "bitcoin",
               "spark",
-              "base"
+              "base",
+              "ethereum"
             ]
           },
           "fiatCurrency": {
@@ -11866,7 +13185,10 @@
             "type": "string"
           },
           "fee": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "type": "string",
@@ -11875,6 +13197,30 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "amountType": {
+            "const": "receive"
+          },
+          "requestedAmount": {
+            "type": "string"
+          },
+          "gateway": {
+            "enum": [
+              "changelly",
+              "transak"
+            ]
+          },
+          "environment": {
+            "enum": [
+              "STAGING",
+              "PRODUCTION"
+            ]
+          },
+          "providerName": {
+            "type": "string"
+          },
+          "paymentMethodName": {
+            "type": "string"
           }
         },
         "required": [
@@ -11932,7 +13278,8 @@
             "enum": [
               "bitcoin",
               "spark",
-              "base"
+              "base",
+              "ethereum"
             ]
           },
           "status": {
@@ -11991,6 +13338,9 @@
           },
           "quote": {
             "$ref": "#/components/schemas/ChangellyFiatQuoteData"
+          },
+          "checkoutExpired": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -12014,6 +13364,153 @@
           "quote"
         ],
         "additionalProperties": false
+      },
+      "MarketplaceTransakOrder": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "enum": [
+              "STAGING",
+              "PRODUCTION"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "const": "transak"
+          },
+          "kind": {
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "status": {
+            "enum": [
+              "created",
+              "awaiting_payment",
+              "processing",
+              "completed",
+              "failed",
+              "refunded",
+              "expired"
+            ]
+          },
+          "fiatCurrency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "cryptoCurrency": {
+            "enum": [
+              "USDC",
+              "USDT",
+              "BTC"
+            ]
+          },
+          "network": {
+            "enum": [
+              "base",
+              "bitcoin"
+            ]
+          },
+          "walletAddress": {
+            "type": "string"
+          },
+          "fiatAmount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cryptoAmount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paymentMethod": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transactionHash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failureReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "minimumCryptoAmount": {
+            "type": "string"
+          },
+          "maxFiatAmount": {
+            "type": "string"
+          },
+          "widgetUrl": {
+            "type": "string"
+          },
+          "providerCode": {
+            "const": "transak"
+          },
+          "checkoutUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "environment",
+          "id",
+          "accountId",
+          "provider",
+          "kind",
+          "status",
+          "fiatCurrency",
+          "cryptoCurrency",
+          "network",
+          "walletAddress",
+          "fiatAmount",
+          "cryptoAmount",
+          "paymentMethod",
+          "transactionHash",
+          "failureReason",
+          "createdAt",
+          "updatedAt",
+          "providerCode",
+          "checkoutUrl"
+        ],
+        "additionalProperties": false
+      },
+      "MarketplaceOrder": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangellyFiatOrder"
+          },
+          {
+            "$ref": "#/components/schemas/MarketplaceTransakOrder"
+          }
+        ]
       },
       "EvmOperation": {
         "type": "object",
@@ -12236,6 +13733,10 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "exchangeOrderId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [

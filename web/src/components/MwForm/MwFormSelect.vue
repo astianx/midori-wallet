@@ -38,14 +38,6 @@ export default {
     },
   },
   emits: ['update:modelValue'],
-  computed: {
-    value() {
-      const option = this.options.find((item) => {
-        return item.value === this.modelValue;
-      });
-      return option ? option.name : '';
-    },
-  },
 };
 </script>
 
@@ -65,9 +57,6 @@ export default {
       class="&__icon-before"
     >
       <slot name="before" />
-    </div>
-    <div class="&__value">
-      {{ value }}
     </div>
     <select
       v-bind="fieldAttrs"
@@ -99,21 +88,30 @@ export default {
 
 <style lang="scss">
   .#{ $filename } {
-    &__value {
-      @include ellipsis;
-      flex-grow: 1;
-    }
-
     &__select {
-      @include text-md;
-      @include transparent-stretch;
+      appearance: none;
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      min-height: 3rem;
+      padding: var(--space-xs) var(--space-sm);
+      color: inherit;
+      font: inherit;
+      background: transparent;
+      cursor: pointer;
+      &:disabled { cursor: not-allowed; }
     }
+    &.mw-form-element--small &__select { min-height: 2.75rem; }
 
     &__icon-before,
     &__icon-after {
       width: var(--spacing-xl);
       height: var(--spacing-xl);
       flex-shrink: 0;
+      pointer-events: none;
     }
   }
+  body .mw-form-select .mw-form-element__box { padding: 0; }
+  .mw-form-select__icon-before { margin-inline-start: var(--space-sm); }
+  .mw-form-select__icon-after { margin-inline-end: var(--space-sm); }
 </style>

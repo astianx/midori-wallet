@@ -3,6 +3,8 @@ import MwButton from '../../components/MwButton.vue';
 import MwButtonGroup from '../../components/MwButtonGroup.vue';
 import MwStep from '../../components/MwStep.vue';
 import { onShowOnHide } from '../../lib/mixins.js';
+import { referralDraft, clearRegistrationDraft } from '../../lib/referrals.js';
+import { formatMidoriTag } from '../../lib/tags.js';
 
 import LogoIcon from '../../assets/svg/logo.svg';
 
@@ -15,10 +17,12 @@ export default {
   extends: MwStep,
   mixins: [onShowOnHide],
   computed: {
+    invitation() { return referralDraft() ? formatMidoriTag(referralDraft()) : ''; },
     copyright() {
       return `© ${new Date().getFullYear()} Midori Wallet`;
     },
   },
+  methods: { clearRegistrationDraft },
   async onShow() {
     window.systemBars?.setStyle('dark');
     document.documentElement.dataset.statusbarStyle = 'locked';
@@ -37,15 +41,16 @@ export default {
         <LogoIcon class="&__logo" />
       </div>
       <MwButtonGroup class="&__button-group">
+        <p v-if="invitation">{{ $t('Invited by {tag}', { tag: invitation }) }}</p>
         <MwButton
           type="primary"
-          @click="next('passphraseGeneration')"
+          @click="updateStorage({ flow: 'create', recoveryHandle: undefined }); next('email')"
         >
           {{ $t('Create new wallet') }}
         </MwButton>
         <MwButton
           type="white-link"
-          @click="next('login')"
+          @click="clearRegistrationDraft(); updateStorage({ flow: 'recover', recoveryHandle: undefined }); next('login')"
         >
           {{ $t('Open existing wallet') }}
         </MwButton>

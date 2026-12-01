@@ -14,8 +14,8 @@ export default {
     provider() { return this.options?.providers.find(item => item.id === this.providerId); },
     source() { return this.provider?.sources.find(item => this.matches(item, this.$wallet)); },
     address() { return this.destination?.address || ''; },
-    sourceNetwork() { return this.$wallet.crypto.platform === 'bitcoin' ? 'Bitcoin' : this.$wallet.crypto.platform === 'spark' ? 'Spark / Lightning' : 'Base'; },
-    sendingEnabled() { return ['bitcoin','spark'].includes(this.$wallet.crypto.platform) || this.$account.capabilities.payments === true; },
+    sourceNetwork() { return this.$wallet.crypto.platform === 'bitcoin' ? 'Bitcoin' : this.$wallet.crypto.platform === 'spark' ? 'Spark / Lightning' : this.$wallet.platform.name; },
+    sendingEnabled() { return this.$wallet.isEvm || ['bitcoin','spark'].includes(this.$wallet.crypto.platform) || this.$account.capabilities.payments === true; },
     destination() { return this.provider?.destinations.find(item => item.ticker === this.target); },
     targets() { return (this.provider?.destinations || []).filter(item => (item.providerTicker || item.ticker) !== (this.source?.providerTicker || this.source?.ticker)).map(item => ({ value: item.ticker, name: `${item.name} · ${item.network}` })); },
     providers() { return (this.options?.providers || []).map(item => ({ value: item.id, name: item.name })); },
@@ -23,12 +23,12 @@ export default {
     expired() { return !this.quote || this.now >= Date.parse(this.quote.expiresAt); },
     canCreate() { return this.canQuote && !this.expired && this.sendingEnabled; },
     fundingWallet() { return this.order && this.$account.wallets().find(wallet => this.matches(this.order.quote.from, wallet)); },
-    canFund() { return this.order?.status === 'waiting' && !!this.order.depositAddress && !this.order.paymentIntentId && !this.order.depositReference && !!this.fundingWallet && (['bitcoin','spark'].includes(this.fundingWallet.crypto.platform) || this.$account.capabilities.payments === true); },
+    canFund() { return this.order?.status === 'waiting' && !!this.order.depositAddress && !this.order.paymentIntentId && !this.order.depositReference && !!this.fundingWallet && (['bitcoin','spark'].includes(this.fundingWallet.crypto.platform) || this.fundingWallet.isEvm || this.$account.capabilities.payments === true); },
   },
   mounted() { this.load(); this.timer = setInterval(() => { this.now = Date.now(); }, 1000); window.addEventListener('online', this.connectivity); window.addEventListener('offline', this.connectivity); },
   beforeUnmount() { this.disposed = true; clearInterval(this.timer); window.removeEventListener('online', this.connectivity); window.removeEventListener('offline', this.connectivity); },
   methods: {
-    matches(asset, wallet) { return wallet.crypto.platform === 'spark' ? asset.walletNetwork === 'spark' : wallet.crypto.platform === 'bitcoin' ? !asset.walletNetwork && asset.ticker === 'btc' && /^bitcoin$/i.test(asset.network) : /^base$/i.test(asset.network) && asset.contract === wallet.crypto.address?.toLowerCase(); },
+    matches(asset, wallet) { return wallet.crypto.platform === 'spark' ? asset.walletNetwork === 'spark' : wallet.crypto.platform === 'bitcoin' ? !asset.walletNetwork && asset.ticker === 'btc' && /^bitcoin$/i.test(asset.network) : asset.network.toLowerCase() === wallet.crypto.platform && asset.contract === wallet.crypto.address?.toLowerCase(); },
     connectivity() { this.online = navigator.onLine !== false; },
     format(value) { try { return Amount.fromString(value, 36).toString(); } catch { return '—'; } },
     edited() { this.revision++; this.quote = null; this.requestId = null; this.error = ''; },
@@ -59,7 +59,7 @@ export default {
       try {
         const order = await this.$wallet.createExchange({ quoteId: this.quote.id, idempotencyKey: this.requestId, payoutAddress: this.address });
         if (this.disposed) return;
-        const destination = this.$account.cryptoDB.all.find(asset => asset.symbol === order.quote.to.symbol && asset.platform === (order.quote.to.walletNetwork || (/^bitcoin$/i.test(order.quote.to.network) ? 'bitcoin' : 'base')));
+        const destination = this.$account.cryptoDB.all.find(asset => asset.symbol === order.quote.to.symbol && asset.platform === (order.quote.to.walletNetwork || order.quote.to.network.toLowerCase()));
         if (destination && !this.$account.hasWallet(destination._id)) await this.$account.addWallet(destination);
         this.order = order; this.quote = null; await this.$router.replace({ query: { order: order.id } }); await this.loadOrders();
       } catch (error) { if (!this.disposed) { this.error = exchangeError(error, this.$t); await this.loadOrders(); } }
@@ -73,7 +73,7 @@ export default {
     },
     startAgain() { this.order = null; this.edited(); this.$router.replace({ query: {} }); },
     fund() { if (this.canFund) this.$router.push({ name: 'crypto.send', params: { cryptoId: this.fundingWallet.crypto._id }, query: { exchange: this.order.id } }); },
-    trackPayment() { if (this.order?.paymentIntentId && this.fundingWallet) this.$router.push({ name: 'crypto.send', params: { cryptoId: this.fundingWallet.crypto._id }, query: { exchange: this.order.id } }); },
+    trackPayment() { if ((this.order?.paymentIntentId || this.order?.depositReference && this.fundingWallet?.isEvm) && this.fundingWallet) this.$router.push({ name: 'crypto.send', params: { cryptoId: this.fundingWallet.crypto._id }, query: { exchange: this.order.id } }); },
     status(order) { return this.$t({ creating: 'Processing', uncertain: 'Needs review', waiting: 'Awaiting payment', confirming: 'Processing', exchanging: 'Processing', sending: 'Processing', finished: 'Completed', failed: 'Failed', refunded: 'Refunded', hold: 'Needs review', expired: 'Expired', overdue: 'Expired' }[order.status] || 'Unavailable'); },
   },
 };
@@ -93,7 +93,7 @@ export default {
         <p v-if="order.depositHash" role="status">{{ $t('We are checking this payment. Do not send it again.') }} <a :href="`https://mempool.space/tx/${order.depositHash}`" target="_blank" rel="noopener noreferrer">{{ order.depositHash }}</a></p><p v-if="['creating','uncertain'].includes(order.status)" role="status">{{ $t('The provider response is unconfirmed. No deposit was sent. Contact support before starting another conversion.') }}</p>
         <p v-else-if="order.status === 'hold'" role="status">{{ $t('Changelly may request identity verification. Contact Changelly support with your reference.') }} {{ order.providerId }}</p>
         <p v-else>{{ $t('The exchange rate is floating. Your wallet balance updates separately.') }}</p>
-        <div class="&__actions"><MwButton v-if="canFund" type="primary" :disabled="!online || busy" @click="fund">{{ $t('Review deposit') }}</MwButton><MwButton v-else-if="order.paymentIntentId" type="primary" @click="trackPayment">{{ $t('Check payment status') }}</MwButton><MwButton type="secondary" :isLoading="busy" :disabled="!online" @click="openOrder(order.id)">{{ $t('Refresh') }}</MwButton><MwButton v-if="!['creating','uncertain'].includes(order.status)" type="primary-link" @click="startAgain">{{ $t('Back') }}</MwButton></div>
+        <div class="&__actions"><MwButton v-if="canFund" type="primary" :disabled="!online || busy" @click="fund">{{ $t('Review deposit') }}</MwButton><MwButton v-else-if="order.paymentIntentId || order.depositReference && fundingWallet?.isEvm" type="primary" @click="trackPayment">{{ $t('Check payment status') }}</MwButton><MwButton type="secondary" :isLoading="busy" :disabled="!online" @click="openOrder(order.id)">{{ $t('Refresh') }}</MwButton><MwButton v-if="!['creating','uncertain'].includes(order.status)" type="primary-link" @click="startAgain">{{ $t('Back') }}</MwButton></div>
       </section>
     </template>
     <form v-else-if="options" class="&__form" @submit.prevent="estimate">

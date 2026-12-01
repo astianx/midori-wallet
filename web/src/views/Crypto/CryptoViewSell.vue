@@ -10,6 +10,7 @@ export default {
   },
   methods: {
     back() {
+      if (this.$refs.panel?.back()) return;
       const previous = this.$router.options.history.state.back;
       if (previous && this.$router.resolve(previous).name === 'withdraw' && this.$router.resolve(previous).query.method === 'sell') this.$router.back();
       else this.$router.replace({ name: 'withdraw', query: { method: 'sell' } });
@@ -20,13 +21,11 @@ export default {
 
 <template>
   <MainLayout
-    :title="$t('Withdraw')"
-    :description="$wallet.crypto.symbol"
+    :title="$t('Sell {symbol}', { symbol: $wallet.crypto.symbol })"
     :onBack="back"
-    wide
     allowReadFailure
   >
-    <ChangellyFiatPanel v-if="$account.capabilities.rampProvider === 'changelly'" kind="sell" />
+    <ChangellyFiatPanel ref="panel" v-if="['changelly', 'marketplace'].includes($account.capabilities.rampProvider)" kind="sell" />
     <CryptoRampPanel v-else kind="sell" />
   </MainLayout>
 </template>

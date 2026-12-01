@@ -44,3 +44,7 @@ export function paymentLink(value) {
 export function canWriteClipboard(contents, mainContents, requestingUrl, details) {
   return contents === mainContents && details?.isMainFrame === true && isAppUrl(requestingUrl);
 }
+
+export function referralLink(value) {
+  return typeof value === 'string' && /^midoriwallet(?:-beta)?:\/\/invite\/[a-z0-9][a-z0-9-]{0,62}$/.test(value) ? `/invite/${value.split('/').at(-1)}` : null;
+}

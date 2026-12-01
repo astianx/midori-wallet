@@ -62,9 +62,20 @@ export function rampService(db, config, client = transakClient(config, fetch, db
       return { applied: true, order: updated.rows[0] };
     });
   };
+  const checkoutOrder = async (row, widgetUrl) => {
+    const result = { ...publicOrder(row), widgetUrl };
+    if (row.quote_id && row.kind === 'buy') {
+      const saved = (await db.query('SELECT quote FROM changelly_fiat_quotes WHERE id=$1 AND wallet_id=$2 AND account_id=$3', [row.quote_id, row.wallet_id, row.account_id])).rows[0]?.quote;
+      if (saved?.amountType === 'receive') {
+        result.minimumCryptoAmount = saved.requestedAmount;
+        result.maxFiatAmount = saved.amount;
+      }
+    }
+    return result;
+  };
   return {
     async options() { enabled(); return client.options(); },
-    async create(principal, accountId, body, userIp) {
+    async create(principal, accountId, body, userIp, quoteId = null) {
       enabled();
       exactKeys(body, ['idempotencyKey', 'kind', 'cryptoCurrency', 'fiatCurrency'], ['fiatAmount', 'cryptoAmount', 'paymentMethod']);
       requireValue(uuidPattern.test(accountId) && uuidPattern.test(body.idempotencyKey), 'Invalid order ID');
@@ -95,20 +106,20 @@ export function rampService(db, config, client = transakClient(config, fetch, db
         const previous = await client_.query('SELECT *,fiat_amount::text,crypto_amount::text FROM fiat_orders WHERE wallet_id=$1 AND idempotency_key=$2', [principal.wallet_id, body.idempotencyKey]);
         if (previous.rows.length) {
           const existing = previous.rows[0];
-          if (!(existing.environment === config.transakEnvironment && existing.account_id === accountId && existing.kind === body.kind && existing.crypto_currency === body.cryptoCurrency && existing.fiat_currency === body.fiatCurrency
+          if (!((existing.quote_id || null) === quoteId && existing.environment === config.transakEnvironment && existing.account_id === accountId && existing.kind === body.kind && existing.crypto_currency === body.cryptoCurrency && existing.fiat_currency === body.fiatCurrency
             && sameAmount(existing.fiat_amount, body.fiatAmount) && sameAmount(existing.crypto_amount, body.cryptoAmount) && existing.payment_method === (body.paymentMethod ?? null))) throw fail('IDEMPOTENCY_CONFLICT', 'This order key was already used with different parameters');
           return existing;
         }
         const id = randomUUID();
-        const inserted = await client_.query(`INSERT INTO fiat_orders(id,wallet_id,account_id,idempotency_key,kind,fiat_currency,crypto_currency,wallet_address,fiat_amount,crypto_amount,payment_method,environment,network)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(wallet_id,idempotency_key) DO NOTHING RETURNING *,fiat_amount::text,crypto_amount::text`,
-          [id, principal.wallet_id, accountId, body.idempotencyKey, body.kind, body.fiatCurrency, body.cryptoCurrency, address, body.fiatAmount ?? null, body.cryptoAmount ?? null, body.paymentMethod ?? null, config.transakEnvironment, network]);
+        const inserted = await client_.query(`INSERT INTO fiat_orders(id,wallet_id,account_id,idempotency_key,kind,fiat_currency,crypto_currency,wallet_address,fiat_amount,crypto_amount,payment_method,environment,network,quote_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(wallet_id,idempotency_key) DO NOTHING RETURNING *,fiat_amount::text,crypto_amount::text`,
+          [id, principal.wallet_id, accountId, body.idempotencyKey, body.kind, body.fiatCurrency, body.cryptoCurrency, address, body.fiatAmount ?? null, body.cryptoAmount ?? null, body.paymentMethod ?? null, config.transakEnvironment, network, quoteId]);
         if (inserted.rows.length) return inserted.rows[0];
         throw fail('IDEMPOTENCY_CONFLICT', 'This order key is already in use; check the order before trying again');
       });
       if (terminal.includes(row.status)) throw fail('IDEMPOTENCY_CONFLICT', 'This order has already finished');
       const widgetUrl = await client.createWidget({ ...row, wallet_address: row.network === 'bitcoin' ? row.wallet_address : getAddress(row.wallet_address) }, userIp);
-      return { ...publicOrder(row), widgetUrl };
+      return checkoutOrder(row, widgetUrl);
     },
     async list(walletId, accountId) {
       await account(db, walletId, accountId);
@@ -120,6 +131,15 @@ export function rampService(db, config, client = transakClient(config, fetch, db
       const { rows } = await db.query('SELECT *,fiat_amount::text,crypto_amount::text FROM fiat_orders WHERE id=$1 AND wallet_id=$2 AND environment=$3', [id, walletId, config.transakEnvironment]);
       if (!rows.length) throw notFound();
       return publicOrder(rows[0]);
+    },
+    async resume(walletId, id, userIp) {
+      enabled(); requireValue(uuidPattern.test(id) && isIP(userIp), 'Invalid checkout');
+      const { rows } = await db.query('SELECT *,fiat_amount::text,crypto_amount::text FROM fiat_orders WHERE id=$1 AND wallet_id=$2 AND environment=$3', [id,walletId,config.transakEnvironment]);
+      if (!rows[0]) throw notFound();
+      const row = rows[0];
+      if (terminal.includes(row.status)) throw fail('IDEMPOTENCY_CONFLICT', 'This order has already finished');
+      const widgetUrl = await client.createWidget({ ...row, wallet_address: row.network === 'bitcoin' ? row.wallet_address : getAddress(row.wallet_address) }, userIp);
+      return checkoutOrder(row, widgetUrl);
     },
     applyWebhook,
     // Verifies the raw `data` field from a Transak webhook POST body and, if

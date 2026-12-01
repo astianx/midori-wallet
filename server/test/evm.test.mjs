@@ -132,6 +132,27 @@ test('journal reserves Safe nonce before network I/O and blocks a second authori
   await assert.rejects(service.broadcast('account', 'ethereum', descriptor, { raw: other }), { code: 'PAYMENT_ALREADY_PENDING' }); assert.equal(sent, 1);
 });
 
+test('an Ethereum swap reserves one signed deposit and binds destination, token and exact amount', async () => {
+  const exchangeOrderId = '11111111-1111-4111-8111-111111111111';
+  const value = { ...quote(), exchangeOrderId };
+  let reserved = null, broadcasts = 0;
+  const db = { transaction: async action => action(db), query: async (sql, args) => {
+    if (sql.startsWith('SELECT o.')) return { rows: [{ id: exchangeOrderId, status: 'waiting', payin_address: target, evm_deposit_hash: reserved, quote: { from: { network: 'ethereum', contract: asset.contract, decimals: 6 }, amountFrom: '12345678901234.56789' } }] };
+    if (sql.startsWith('UPDATE exchange_orders')) reserved = args[1];
+    return { rows: [] };
+  } };
+  const service = evmPaymentService(db, { broadcast: async () => { broadcasts++; throw Error('Response lost'); } });
+  const raw = await signEvmTransfer(seed, descriptor, value, { ...asset, chainId: 1 });
+  const first = await service.broadcast('account', 'ethereum', descriptor, { raw });
+  assert.equal(first.status, 'ambiguous'); assert.equal(reserved, evmTransactionHash(raw));
+  assert.equal((await service.broadcast('account', 'ethereum', descriptor, { raw })).hash, first.hash);
+  const changed = { ...value, nonce: '8', operation: { ...value.operation, nonce: '0x8' } };
+  const second = await signEvmTransfer(seed, descriptor, changed, { ...asset, chainId: 1 });
+  await assert.rejects(service.broadcast('account', 'ethereum', descriptor, { raw: second }), { code: 'PAYMENT_CHANGED' });
+  assert.equal(broadcasts, 2);
+  await assert.rejects(service.quote('account', 'ethereum', descriptor, { contract: asset.contract, to: '0x' + '34'.repeat(20), amountAtomic: '12345678901234567890', exchangeOrderId }), { code: 'PAYMENT_CHANGED' });
+});
+
 test('USDT remains receivable but cannot be quoted, authorized or signed for a new payment', async () => {
   for (const chain of evmNetworks) for (const token of chain.assets.filter(token => token.symbol !== 'USDC')) {
     assert.throws(() => validateEvmPayment(quote(chain, token), descriptor, { ...token, chainId: chain.chainId }), /Only USDC/);

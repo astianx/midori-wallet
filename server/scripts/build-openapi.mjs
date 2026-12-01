@@ -16,7 +16,8 @@ const json = schema => ({ content: { 'application/json': { schema } } });
 const schemas = {
   Error: object({ error: object({ code: string, message: string, requestId: uuid, details: { type: 'object', additionalProperties: true } }, ['code', 'message', 'requestId']) }),
   Descriptor: object({ schema: { const: 'midori.safe-account' }, version: { const: 1 }, chainId: { const: 8453 }, accountType: { const: 'safe-erc4337' }, index: { type: 'integer', minimum: 0, maximum: 2147483647 }, derivationPath: string, ownerAddress: address, address, factoryAddress: address, factoryData: { type: 'string', pattern: '^0x[0-9a-fA-F]+$' }, threshold: { const: 1 }, safeModulesVersion: { const: '0.3.0' }, entryPoint: address, saltNonce: { type: 'string', pattern: '^0x[0-9a-f]{64}$' }, module: address, setup: address, sdk: object({ core: string, evm: string, erc4337: string, abstractionkit: string, ethers: string }) }),
-  Registration: object({ walletPublicKey: key, devicePublicKey: key, descriptor: ref('Descriptor') }),
+  Registration: object({ walletPublicKey: key, devicePublicKey: key, descriptor: ref('Descriptor'), profile: ref('RegistrationProfile') }, ['walletPublicKey','devicePublicKey','descriptor']),
+  RegistrationProfile: object({ email: { type: 'string', format: 'email', maxLength: 254 }, marketingOptIn: { type: 'boolean' }, referralTag: { type: 'string', maxLength: 65 } }, ['email','marketingOptIn']),
   RegistrationProof: object({ id: uuid, challenge: b64, walletSignature: signature, deviceSignature: signature, ownerSignature: { type: 'string', pattern: '^0x[0-9a-fA-F]{130}$' } }),
   Challenge: object({ id: uuid, purpose: string, challenge: b64, context: { type: 'object', additionalProperties: true }, expiresAt: { type: 'string', format: 'date-time' }, message: string, options: { type: 'object', additionalProperties: true } }, ['id', 'purpose', 'challenge', 'context', 'expiresAt', 'message']),
   Session: object({ walletId: uuid, deviceId: uuid, sessionId: uuid, token: key, expiresAt: { type: 'string', format: 'date-time' }, accountId: uuid }, ['walletId', 'deviceId', 'sessionId', 'token', 'expiresAt']),
@@ -85,6 +86,20 @@ schemas.TagOptions = object({ id: uuid, message: string, expiresAt: { type: 'str
 schemas.TagResolution = object({ id: uuid, alias, chainId: { const: 8453 }, address, revision, expiresAt: { type: 'string', format: 'date-time' } });
 schemas.HistoryEntry = object({ id: { type: 'string', pattern: '^(e[0-9]+|p[0-9a-f-]{36})$' }, transactionHash: { type: ['string','null'] }, logIndex: { type: 'integer' }, chainId: { const: 8453 }, contract: address, symbol: { enum: ['USDT','USDC'] }, decimals: { const: 6 }, amountAtomic: atomic, from: address, to: address, incoming: { type: 'boolean' }, outgoing: { type: 'boolean' }, status: { enum: ['pending','included','confirmed','reverted','reorganized','expired'] }, confirmations: atomic, minConfirmations: { type: 'integer' }, timestamp: { type: 'string', format: 'date-time' }, origin: { enum: ['midori','unverified'] }, midoriFeeAtomic: { const: '0' }, intentId: { type: ['string','null'] }, feeMode: { type: ['string','null'] }, feeToken: { type: ['string','null'] }, actualFeeAtomic: { type: ['string','null'] }, maxFeeAtomic: { type: ['string','null'] }, userOperationHash: { type: ['string','null'] }, recipientTag: { type: ['string','null'] }, accountingState: { enum: ['pending','settled','review'] } });
 schemas.History = object({ transactions: array(ref('HistoryEntry')), hasMore: { type: 'boolean' }, cursor: { type: ['string','null'] }, indexing: object({ enabled: { type: 'boolean' }, status: { enum: ['waiting','syncing','caught_up','stale'] }, lastIndexedBlock: { type: ['string','null'] }, updatedAt: { type: ['string','null'], format: 'date-time' } }) });
+const timestamp = { type: ['string','null'], format: 'date-time' };
+schemas.ReferralReward = object({ trigger: { const: 'first_deposit' }, payoutAvailable: { const: false }, amount: { type: 'null' } });
+schemas.ReferralEntry = object({ id: uuid, alias: { type: ['string','null'] }, email: string, registeredAt: { type: 'string', format: 'date-time' }, depositConfirmedAt: timestamp, rewardPaidAt: timestamp, status: { enum: ['registered','reward_pending','reward_paid'] } });
+schemas.ReferralSummary = object({ counts: object({ registered: { type: 'integer' }, unread: { type: 'integer' }, deposited: { type: 'integer' }, rewarded: { type: 'integer' } }), referrals: array(ref('ReferralEntry')), cursor: { type: ['string','null'], format: 'uuid' }, reward: ref('ReferralReward') });
+schemas.ReferralContactInput = object({ name: { type: 'string', maxLength: 120 }, emails: { type: 'array', maxItems: 10, items: { type: 'string', format: 'email', maxLength: 254 } }, phones: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 40 } } });
+schemas.ReferralContact = object({ id: uuid, ...schemas.ReferralContactInput.properties });
+endpoint('post', '/api/v1/referrals/resolve', 'Resolve a referral tag without exposing account identifiers', object({ tag: aliasInput }), object({ tag: alias, reward: ref('ReferralReward') }));
+endpoint('get', '/api/v1/referrals/notifications', 'Unread own referral registrations', null, object({ unread: { type: 'integer' } }), auth);
+endpoint('post', '/api/v1/referrals/seen', 'Mark displayed own registrations as read without acknowledging concurrent arrivals', object({ ids: { type: 'array', minItems: 1, maxItems: 50, items: uuid } }), object({ unread: { type: 'integer' } }), auth);
+endpoint('get', '/api/v1/referrals', 'Own referrals with persisted registration and deposit status', null, ref('ReferralSummary'), auth);
+spec.paths['/api/v1/referrals'].get.parameters = [{ name: 'before', in: 'query', schema: uuid }];
+endpoint('get', '/api/v1/referral-contacts', 'Own saved invitation contacts, maximum 1000', null, object({ contacts: array(ref('ReferralContact')) }), auth);
+endpoint('post', '/api/v1/referral-contacts', 'Import selected contacts with explicit storage consent; does not imply recipient marketing consent', object({ contacts: { type: 'array', minItems: 1, maxItems: 100, items: ref('ReferralContactInput') }, source: { enum: ['device','manual'] }, storageConsent: { const: true } }), object({ saved: { type: 'integer' } }), auth);
+endpoint('delete', '/api/v1/referral-contacts/{id}', 'Delete an own invitation contact', null, object({ deleted: { const: true } }), auth);
 endpoint('get', '/api/v1/tag', 'Own registered Midori tag', null, ref('TagResult'), auth);
 endpoint('post', '/api/v1/tag/options', 'Validate availability and request one permanent tag binding; TAG_IMMUTABLE or TAG_TAKEN on conflict', object({ alias: aliasInput, accountId: uuid }), ref('TagOptions'), auth);
 endpoint('post', '/api/v1/tag/verify', 'Register a permanent unique tag once with account owner proof; concurrent conflicts rejected', object({ id: uuid, signature: { type: 'string', pattern: '^0x[0-9a-fA-F]{130}$' } }), ref('TagResult'), auth);
@@ -126,6 +141,7 @@ schemas.FiatOrderRequest.oneOf = [{ required: ['fiatAmount'], not: { required: [
 schemas.FiatOrderRequest.allOf = [{ if: { properties: { kind: { const: 'sell' } } }, then: { required: ['cryptoAmount'] } }];
 endpoint('post', '/api/v1/accounts/{id}/ramp/orders', 'Start a buy or sell order and its one-time widget session', ref('FiatOrderRequest'), ref('FiatOrderWithWidget'), auth);
 endpoint('get', '/api/v1/accounts/{id}/ramp/orders', 'List own buy/sell orders', null, object({ orders: array(ref('FiatOrder')) }), auth);
+endpoint('post', '/api/v1/ramp/orders/{id}/session', 'Open a fresh checkout session for an existing own order', object({}), ref('FiatOrderWithWidget'), auth);
 endpoint('get', '/api/v1/ramp/orders/{id}', 'Track a buy/sell order', null, ref('FiatOrder'), auth);
 endpoint('post', '/api/v1/webhooks/transak', 'Transak order status webhook', object({ data: string }, ['data'], true), object({ received: { const: true } }));
 endpoint('get', '/api/v1/updates/{platform}/{arch}', 'Verified Midori release manifest', null, object({ enabled: { type: 'boolean' }, update: { type: ['object','null'], additionalProperties: true } }));
@@ -139,17 +155,45 @@ schemas.ChangellyFiatOptions = object({ provider: { const: "changelly" }, enviro
 schemas.ChangellyFiatQuoteData = object({ kind: { enum: ["buy", "sell"] }, cryptoCurrency: { enum: ["BTC", "USDC", "USDT"] }, network: { enum: ["bitcoin", "spark", "base"] }, fiatCurrency: string, country: string, state: string, amount: string, currencyFrom: string, currencyTo: string, walletAddress: string, providerCode: string, paymentMethod: string, amountTo: string, fee: string }, ["kind", "cryptoCurrency", "network", "fiatCurrency", "country", "amount", "currencyFrom", "currencyTo", "walletAddress", "providerCode", "paymentMethod", "amountTo", "fee"]);
 schemas.ChangellyFiatQuote = object({ kind: { enum: ["buy", "sell"] }, cryptoCurrency: { enum: ["BTC", "USDC", "USDT"] }, network: { enum: ["bitcoin", "spark", "base"] }, fiatCurrency: string, country: string, state: string, amount: string, currencyFrom: string, currencyTo: string, walletAddress: string, providerCode: string, paymentMethod: string, amountTo: string, fee: string, id: uuid, expiresAt: { type: "string", format: "date-time" } }, ["kind", "cryptoCurrency", "network", "fiatCurrency", "country", "amount", "currencyFrom", "currencyTo", "walletAddress", "providerCode", "paymentMethod", "amountTo", "fee", "id", "expiresAt"]);
 schemas.ChangellyFiatOrder = object({ id: uuid, provider: { const: "changelly" }, providerCode: string, environment: { enum: ["STAGING", "PRODUCTION"] }, kind: { enum: ["buy", "sell"] }, cryptoCurrency: { enum: ["BTC", "USDC", "USDT"] }, network: { enum: ["bitcoin", "spark", "base"] }, status: { enum: ["creating", "ambiguous", "created", "awaiting_payment", "processing", "completed", "failed", "refunded", "expired"] }, fiatCurrency: string, fiatAmount: { type: ["string", "null"] }, cryptoAmount: { type: ["string", "null"] }, walletAddress: string, paymentMethod: string, checkoutUrl: { type: ["string", "null"] }, createdAt: { type: "string", format: "date-time" }, updatedAt: { type: "string", format: "date-time" }, providerOrderId: { type: ["string", "null"] }, quote: ref('ChangellyFiatQuoteData') });
-schemas.Configuration.properties.capabilities.properties.rampProvider = { type: "string", enum: ["changelly", "transak"] };
+schemas.Configuration.properties.capabilities.properties.rampProvider = { type: "string", enum: ["changelly", "transak", "marketplace"] };
+schemas.ChangellyFiatInput.properties.network.enum.push('ethereum');
+schemas.ChangellyFiatInput.properties.amountType = { const: 'receive' };
+schemas.ChangellyFiatOptions.properties.provider = { enum: ['changelly', 'marketplace'] };
+schemas.ChangellyFiatOptions.properties.walletAddress = string;
+schemas.ChangellyFiatOptions.properties.providers = array(string);
+schemas.ChangellyFiatOptions.properties.partial = { type: 'boolean' };
+schemas.ChangellyFiatOptions.properties.currencies.items.properties.decimals = { type: 'integer', minimum: 0, maximum: 4 };
+for (const schema of [schemas.ChangellyFiatQuoteData, schemas.ChangellyFiatQuote]) {
+  Object.assign(schema.properties, {
+    network: { enum: ['bitcoin','spark','base','ethereum'] },
+    amountType: { const: 'receive' }, requestedAmount: string,
+    gateway: { enum: ['changelly','transak'] },
+    environment: { enum: ['STAGING','PRODUCTION'] },
+    providerName: string, paymentMethodName: string,
+    fee: { type: ['string','null'] },
+  });
+}
+schemas.ChangellyFiatOrder.properties.network.enum.push('ethereum');
+schemas.ChangellyFiatOrder.properties.checkoutExpired = { type: 'boolean' };
+for (const schema of [schemas.FiatOrder, schemas.FiatOrderWithWidget]) {
+  schema.properties.minimumCryptoAmount = string;
+  schema.properties.maxFiatAmount = string;
+}
+schemas.MarketplaceTransakOrder = object({
+  ...schemas.FiatOrder.properties, widgetUrl: string, providerCode: { const: 'transak' },
+  checkoutUrl: { type: ['string','null'] },
+}, [...schemas.FiatOrder.required, 'providerCode', 'checkoutUrl']);
+schemas.MarketplaceOrder = { anyOf: [ref('ChangellyFiatOrder'), ref('MarketplaceTransakOrder')] };
 schemas.ExchangeCurrency.properties.providerTicker = string;
 schemas.ExchangeCurrency.properties.walletNetwork = { const: "spark" };
 schemas.ExchangeOrder.properties.depositReference = { type: ["string", "null"] };
 endpoint("put", "/api/v1/accounts/{id}/spark", "Register Spark account", ref('SparkProof'), ref('SparkAccount'), auth);
 endpoint("post", "/api/v1/exchange/orders/{id}/spark-deposit", "Reserve Spark withdrawal", object({ operationId: uuid }), ref('ExchangeOrder'), auth);
-endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/options", "Get Changelly Fiat options", object({ kind: { enum: ["buy", "sell"] }, cryptoCurrency: { enum: ["BTC", "USDC", "USDT"] }, network: { enum: ["bitcoin", "spark", "base"] } }), ref('ChangellyFiatOptions'), auth);
-endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/quotes", "Quote Changelly Fiat order", ref('ChangellyFiatInput'), object({ quotes: array(ref('ChangellyFiatQuote')) }), auth);
-endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/orders", "Create Changelly Fiat order", object({ quoteId: uuid, idempotencyKey: uuid }), ref('ChangellyFiatOrder'), auth);
-endpoint("get", "/api/v1/accounts/{id}/changelly-fiat/orders", "List Changelly Fiat orders", null, object({ orders: array(ref('ChangellyFiatOrder')) }), auth);
-endpoint("get", "/api/v1/changelly-fiat/orders/{id}", "Get Changelly Fiat order", null, ref('ChangellyFiatOrder'), auth);
+endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/options", "Get fiat marketplace options", object({ kind: { enum: ["buy", "sell"] }, cryptoCurrency: { enum: ["BTC", "USDC", "USDT"] }, network: { enum: ["bitcoin", "spark", "base", "ethereum"] } }), ref('ChangellyFiatOptions'), auth);
+endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/quotes", "Quote fiat marketplace order", ref('ChangellyFiatInput'), object({ quotes: array(ref('ChangellyFiatQuote')), partial: { type: 'boolean' } }), auth);
+endpoint("post", "/api/v1/accounts/{id}/changelly-fiat/orders", "Create fiat marketplace order", object({ quoteId: uuid, idempotencyKey: uuid }), ref('MarketplaceOrder'), auth);
+endpoint("get", "/api/v1/accounts/{id}/changelly-fiat/orders", "List fiat marketplace orders", null, object({ orders: array(ref('MarketplaceOrder')) }), auth);
+endpoint("get", "/api/v1/changelly-fiat/orders/{id}", "Get fiat marketplace order", null, ref('MarketplaceOrder'), auth);
 
 const evmHash = { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' };
 const evmPayment = { network: { enum: ['ethereum','arbitrum','polygon','avalanche'] }, chainId: { enum: [1,137,42161,43114] }, from: address, to: address, contract: address, symbol: { enum: ['USDC','USDT','USDT0'] }, decimals: { const: 6 }, amountAtomic: atomic, nativeSymbol: { enum: ['ETH','POL','AVAX'] } };
@@ -158,13 +202,13 @@ const opAddress = { anyOf: [address, { type: 'null' }] };
 const opData = { type: 'string', pattern: '^0x[0-9a-fA-F]*$' };
 schemas.EvmOperation = object({ sender: address, nonce: opQuantity, callGasLimit: opQuantity, verificationGasLimit: opQuantity, preVerificationGas: opQuantity, maxFeePerGas: opQuantity, maxPriorityFeePerGas: opQuantity, factory: opAddress, factoryData: { anyOf: [opData, { type: 'null' }] }, callData: opData, paymaster: { type: 'null' }, paymasterData: { type: 'null' }, signature: opData });
 schemas.EvmPayment = object(evmPayment);
-schemas.EvmQuote = object({ ...evmPayment, nonce: atomic,operation: ref('EvmOperation'),maxFeeAtomic: atomic,expiresAt: { type: 'string',format: 'date-time' } });
+schemas.EvmQuote = object({ ...evmPayment, nonce: atomic,operation: ref('EvmOperation'),maxFeeAtomic: atomic,expiresAt: { type: 'string',format: 'date-time' }, exchangeOrderId: uuid }, [...Object.keys(evmPayment), 'nonce', 'operation', 'maxFeeAtomic', 'expiresAt']);
 schemas.EvmStatus = object({ hash: evmHash,transactionHash: evmHash,status: { enum: ['ambiguous','submitted','pending','confirmed','reverted'] },confirmations: atomic },['hash','status']);
 schemas.EvmTransfer = object({ hash: evmHash,quote: ref('EvmQuote'),transactionHash: evmHash,confirmations: atomic,status: { enum: ['ambiguous','submitted','pending','confirmed','reverted'] },createdAt: { type: 'string',format: 'date-time' } },['hash','quote','status','createdAt']);
 schemas.EvmEntry = object({ id: { type: 'string',pattern: '^0x[0-9a-fA-F]{64}:0x[0-9a-fA-F]+$' },transactionHash: evmHash,contract: address,from: address,to: address,amountAtomic: atomic,timestamp: { type: 'string',format: 'date-time' },status: { enum: ['confirmed','pending'] },incoming: { type: 'boolean' },blockNumber: { type: 'integer',minimum: 0 } },['id','transactionHash','contract','from','to','amountAtomic','timestamp','status','incoming']);
 const evmContract = [
  ['balance',object({contract: address}),object({network: string,chainId: {type:'integer'},contract: address,address,readAt:{type:'string',format:'date-time'},balanceAtomic:atomic,nativeBalanceAtomic:atomic,blockNumber:atomic})],
- ['quote',object({contract:address,to:address,amountAtomic:atomic}),ref('EvmQuote')],
+  ['quote',object({contract:address,to:address,amountAtomic:atomic,exchangeOrderId:uuid},['contract','to','amountAtomic']),ref('EvmQuote')],
  ['broadcast',object({raw:{type:'string',pattern:'^0x[0-9a-fA-F]+$',maxLength:16384}}),ref('EvmStatus')],
  ['retry',object({hash:evmHash}),ref('EvmStatus')],
  ['status',object({hash:evmHash}),ref('EvmStatus')],

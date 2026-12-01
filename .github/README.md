@@ -57,7 +57,7 @@ Linux produces ZIP and DEB; Windows produces its Squirrel installer and update f
 
 Pushing a tag matching `vX.Y.Z` (stable channel) or `vX.Y.Z-beta.N` (beta channel) runs `desktop-release` (the same desktop job, with `MIDORI_BUILD_PROFILE=release`, so installers are branded "Midori Wallet" instead of "Midori Wallet Beta") and `android-release`, then the `release` job:
 
-Keep the root, `electron`, `server`, `web`, and `phonegap` package versions and lockfile root versions synchronized (currently `1.0.6`). `plan` checks them on every run and rejects a tag whose numeric version differs. Beta tags use the same numeric app version (for example, `v1.0.6-beta.1` builds app version `1.0.6`), because Cordova requires a numeric version; the tag and signed manifest identify the beta channel.
+Keep the root, `electron`, `server`, `web`, and `phonegap` package versions and lockfile root versions synchronized (currently `1.0.7`). `plan` checks them on every run and rejects a tag whose numeric version differs. Beta tags use the same numeric app version (for example, `v1.0.7-beta.1` builds app version `1.0.7`), because Cordova requires a numeric version; the tag and signed manifest identify the beta channel.
 
 Before the next release, update those five packages together, commit the result, and let the PR checks pass:
 

@@ -59,7 +59,7 @@ Pushing a tag matching `vX.Y.Z` (stable channel) or `vX.Y.Z-beta.N` (beta channe
 
 Keep the root, `electron`, `server`, `web`, and `phonegap` package versions and lockfile root versions synchronized (currently `1.0.7`). `plan` checks them on every run and rejects a tag whose numeric version differs. Beta tags use the same numeric app version (for example, `v1.0.7-beta.1` builds app version `1.0.7`), because Cordova requires a numeric version; the tag and signed manifest identify the beta channel.
 
-Android's `versionCode` is derived by Cordova from that numeric app version; do not hardcode `android-versionCode` in the template. With the current single-APK build, `1.0.7` produces `100070`, greater than `1.0.6`'s `100060`. Verify both `versionName` and `versionCode` in the built APK before publishing.
+Keep `android-versionCode` in `phonegap/config.xml.template` synchronized with the numeric app version using `(major * 10000 + minor * 100 + patch) * 10`. This preserves the historical numbering: `1.0.7` uses `100070`, greater than `1.0.6`'s `100060`. The regression test enforces this mapping. Do not remove the override: the current Cordova defaults produce `10007`, which is lower than the already-distributed APK. Verify both `versionName` and `versionCode` in the built APK before publishing.
 
 Before the next release, update those five packages together, commit the result, and let the PR checks pass:
 

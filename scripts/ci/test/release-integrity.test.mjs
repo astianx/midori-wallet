@@ -45,12 +45,16 @@ test('the repository release packages are synchronized', () => {
   assert.match(policy.checkReleaseVersions(), /^\d+\.\d+\.\d+$/);
 });
 
-test('Android version codes follow the app version without a fixed template override', () => {
+test('Android version codes stay synchronized with the historical release numbering', () => {
   const template = fs.readFileSync(new URL('../../../phonegap/config.xml.template', import.meta.url), 'utf8');
   const widget = template.match(/<widget\b([^>]*)>/)?.[1];
   assert.ok(widget, 'Cordova widget configuration must exist');
   assert.match(widget, /\bversion="{{version}}"/);
-  assert.doesNotMatch(widget, /\bandroid-versionCode\s*=/, 'Let Cordova derive versionCode from the numeric app version');
+  const version = JSON.parse(fs.readFileSync(new URL('../../../phonegap/package.json', import.meta.url))).version;
+  const [major, minor, patch] = version.split('.').map(Number);
+  const expected = (major * 10000 + minor * 100 + patch) * 10;
+  assert.equal(Number(widget.match(/\bandroid-versionCode="(\d+)"/)?.[1]), expected);
+  assert.ok(expected > 100060, 'Release numbering must advance beyond the historical 1.0.6 APK');
 });
 
 test('web build metadata uses the package version and preserves native version overrides', async t => {

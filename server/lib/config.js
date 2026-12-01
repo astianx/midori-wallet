@@ -1,4 +1,5 @@
 import { fiatCredentials } from './changelly-fiat.js';
+import { canonicalIp } from './ramp-client-ip.js';
 import { changellyCredentials } from './changelly.js';
 import { loadWdkIndexerConfig } from './wdk-indexer.js';
 
@@ -22,6 +23,8 @@ export function loadConfig(env = process.env) {
   let origin;
   try { origin = new URL(publicOrigin); } catch { throw new Error('Invalid MIDORI_PUBLIC_ORIGIN'); }
   if (origin.origin !== publicOrigin || origin.username || origin.password || (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(origin.hostname)))) throw new Error('MIDORI_PUBLIC_ORIGIN must be an HTTPS origin or local HTTP origin');
+  const localRampPublicIp = env.MIDORI_LOCAL_RAMP_PUBLIC_IP ? canonicalIp(env.MIDORI_LOCAL_RAMP_PUBLIC_IP) : null;
+  if (env.MIDORI_LOCAL_RAMP_PUBLIC_IP && (!localRampPublicIp || !['localhost','127.0.0.1','[::1]'].includes(origin.hostname))) throw new Error('MIDORI_LOCAL_RAMP_PUBLIC_IP is only valid for local development');
   const rpID = env.MIDORI_RP_ID || origin.hostname;
   if (rpID !== origin.hostname && !origin.hostname.endsWith(`.${rpID}`)) throw new Error('RP ID must match the public origin');
   const host = env.MIDORI_API_HOST || '127.0.0.1';
@@ -83,7 +86,7 @@ export function loadConfig(env = process.env) {
   if (!['STAGING','PRODUCTION'].includes(changellyFiatEnvironment)) throw new Error('Invalid CHANGELLY_FIAT_ENVIRONMENT');
   if (changellyFiatEnabled) fiatCredentials(env.CHANGELLY_FIAT_API_SECRET, env.CHANGELLY_FIAT_API_KEY);
   return Object.freeze({
-    rampProvider, changellyFiatEnabled, changellyFiatEnvironment, changellyFiatApiKey: env.CHANGELLY_FIAT_API_KEY || null, changellyFiatApiSecret: env.CHANGELLY_FIAT_API_SECRET || null,
+    localRampPublicIp, rampProvider, changellyFiatEnabled, changellyFiatEnvironment, changellyFiatApiKey: env.CHANGELLY_FIAT_API_KEY || null, changellyFiatApiSecret: env.CHANGELLY_FIAT_API_SECRET || null,
     trustProxy: env.MIDORI_TRUST_PROXY === 'true',
     connectionString, publicOrigin, rpID, host, rpcUrl,
     wdkIndexer: loadWdkIndexerConfig(env),

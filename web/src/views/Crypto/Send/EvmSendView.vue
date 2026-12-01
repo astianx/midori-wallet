@@ -9,7 +9,7 @@ import { Amount } from '../../../lib/account/domain.js';
 import { paymentError } from '../../../lib/account/payment-errors.js';
 export default {
   components: { MainLayout, MwButton, MwFormInput, MwFormAmountInput, MwNetworkSelector, MwPin },
-  data() { return { address: this.$route.query.address || '', amount: undefined, quote: null, approved: '', pin: false, busy: true, error: '', result: null, disposed: false, revision: 0, now: Date.now(), timer: null }; },
+  data() { return { exchangeOrderId: this.$route.query.exchange || null, address: this.$route.query.exchange ? '' : this.$route.query.address || '', amount: undefined, quote: null, approved: '', pin: false, busy: true, error: '', result: null, disposed: false, revision: 0, now: Date.now(), timer: null }; },
   computed: {
     network() { return this.$wallet.network; },
     expired() { return !this.quote || this.now >= Date.parse(this.quote.expiresAt); },
@@ -18,7 +18,15 @@ export default {
   },
   async mounted() {
     this.timer = setInterval(() => { this.now = Date.now(); }, 500);
-    try { this.result = await this.$wallet.pendingEvm(); }
+    try {
+      this.result = await this.$wallet.pendingEvm();
+      if (this.exchangeOrderId && !this.result) {
+        const order = await this.$wallet.exchangeOrder(this.exchangeOrderId);
+        if (order.status !== 'waiting' || order.depositReference || order.quote.from.network.toLowerCase() !== this.network.id || order.quote.from.contract.toLowerCase() !== this.$wallet.crypto.address.toLowerCase() || !order.depositAddress) throw Object.assign(new Error(), { code: 'PAYMENT_CHANGED' });
+        this.address = order.depositAddress;
+        this.amount = Amount.fromString(order.quote.amountFrom, this.$wallet.crypto.decimals);
+      }
+    }
     catch (error) { this.error = paymentError(error, this.$t); }
     finally { this.busy = false; }
   },
@@ -29,7 +37,7 @@ export default {
     async review() {
       if (this.busy || !this.amount || this.amount.value <= 0n) return;
       const revision = this.revision; this.busy = true; this.error = '';
-      try { const quote = await this.$wallet.quoteEvm({ to: this.address.trim(), amountAtomic: String(this.amount.value) }); if (!this.disposed && revision === this.revision) this.quote = quote; }
+      try { const quote = await this.$wallet.quoteEvm({ to: this.address.trim(), amountAtomic: String(this.amount.value), ...(this.exchangeOrderId ? { exchangeOrderId: this.exchangeOrderId } : {}) }); if (!this.disposed && revision === this.revision) this.quote = quote; }
       catch (error) { if (!this.disposed) this.error = error.code === 'INSUFFICIENT_GAS_FUNDS' ? this.$t('Add {symbol} on {network} to cover the network cost.', { symbol: this.network.nativeSymbol, network: this.network.name }) : paymentError(error, this.$t, { symbol: this.$wallet.crypto.symbol }); }
       finally { if (!this.disposed) this.busy = false; }
     },
@@ -62,7 +70,7 @@ export default {
 <template>
   <MainLayout class="&" :title="$t('Send {symbol}', { symbol: $wallet.crypto.symbol })" allowReadFailure>
     <h1>{{ $t(result ? 'Check payment status' : pin ? 'Enter your PIN' : 'Send {symbol}', { symbol: $wallet.crypto.symbol }) }}</h1>
-    <MwNetworkSelector v-if="!quote && !result" :symbol="$wallet.crypto.symbol" :network="network.id" destination="crypto.send" />
+    <MwNetworkSelector v-if="!exchangeOrderId && !quote && !result" :symbol="$wallet.crypto.symbol" :network="network.id" destination="crypto.send" />
     <p v-if="!quote && !result">{{ $t('Balance') }} · {{ $wallet.balance?.toString() ?? '—' }} USDC · {{ network.name }}</p>
     <p v-else>{{ $t('Network') }} · {{ network.name }}</p>
     <p v-if="error" role="alert" class="&__error">{{ error }}</p>
@@ -75,7 +83,7 @@ export default {
       <MwButton v-if="!tracking" type="primary" @click="result = null; edited()">{{ $t('Back') }}</MwButton>
     </section>
     <template v-else>
-      <form v-if="!quote" @submit.prevent="review"><fieldset :disabled="busy"><MwFormInput v-model="address" :label="$t('Wallet address')" placeholder="0x…" @update:modelValue="edited" /><MwFormAmountInput v-model="amount" :label="$t('Amount')" :symbol="$wallet.crypto.symbol" :decimals="$wallet.crypto.decimals" @update:modelValue="edited" /></fieldset><p>{{ $t('Network fees are paid in {symbol} on {network}.', { symbol: network.nativeSymbol, network: network.name }) }}</p><MwButton type="primary" :isLoading="busy" :disabled="!amount || !address" @click="review">{{ $t('Review payment') }}</MwButton></form>
+      <form v-if="!quote" @submit.prevent="review"><fieldset :disabled="busy || !!exchangeOrderId"><MwFormInput v-model="address" :label="$t('Wallet address')" placeholder="0x…" @update:modelValue="edited" /><MwFormAmountInput v-model="amount" :label="$t('Amount')" :symbol="$wallet.crypto.symbol" :decimals="$wallet.crypto.decimals" @update:modelValue="edited" /></fieldset><p>{{ $t('Network fees are paid in {symbol} on {network}.', { symbol: network.nativeSymbol, network: network.name }) }}</p><MwButton type="primary" :isLoading="busy" :disabled="!amount || !address" @click="review">{{ $t('Review payment') }}</MwButton></form>
       <section v-else><dl><div><dt>{{ $t('Recipient receives') }}</dt><dd>{{ format(quote.amountAtomic) }} {{ quote.symbol }}</dd></div><div><dt>{{ $t('To') }}</dt><dd dir="ltr">{{ quote.to }}</dd></div><div><dt>{{ $t('Network') }}</dt><dd>{{ network.name }}</dd></div><div><dt>{{ $t('Maximum network cost') }}</dt><dd>{{ fee }} {{ network.nativeSymbol }}</dd></div></dl><p>{{ $t('Network fees are paid in {symbol} on {network}.', { symbol: network.nativeSymbol, network: network.name }) }}</p><p v-if="expired" role="alert">{{ $t('This quote expired. Review the payment again.') }}</p><template v-if="!pin"><MwButton type="primary" :disabled="expired || busy" @click="confirm">{{ $t('Confirm and send') }}</MwButton><MwButton type="secondary" :disabled="busy" @click="edited">{{ $t('Review again') }}</MwButton></template><template v-else><p>{{ $t('Every signature and payment requires your approval and PIN.') }}</p><MwPin v-if="!expired || busy" mode="payment" :onSuccess="send" /><MwButton v-if="!busy" type="secondary" @click="pin = false">{{ $t('Back') }}</MwButton></template></section>
     </template>
   </MainLayout>

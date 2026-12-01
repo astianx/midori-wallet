@@ -1,4 +1,5 @@
 <script>
+import { markRaw } from 'vue';
 import MwErrorHardwareNotSupported from './components/MwErrorHardwareNotSupported.vue';
 import MwModalUseHardwareKey from './components/MwModalUseHardwareKey.vue';
 import MwUpdater from './components/MwUpdater.vue';
@@ -14,7 +15,7 @@ export default {
     MwUpdater,
     CryptoRampCheckout,
   },
-  data() { return { checkout: null, checkoutGuard: null }; },
+  data() { return { checkout: null, checkoutPopup: null, checkoutGuard: null }; },
   watch: { '$route.name'(name) { if (name === 'unlock') this.discardCheckout(); } },
   mounted() {
     this.checkoutGuard = (to, from) => {
@@ -36,8 +37,8 @@ export default {
     eventBus.off('discardRampCheckout', this.discardCheckout);
   },
   methods: {
-    openCheckout(order) { this.checkout = order; },
-    discardCheckout() { this.checkout = null; },
+    openCheckout(order, popup) { this.checkoutPopup = popup ? markRaw(popup) : null; this.checkout = order; },
+    discardCheckout() { this.checkout = null; this.checkoutPopup = null; },
     updateCheckout() { eventBus.emit('rampCheckoutUpdate', this.checkout); },
     closeCheckout() {
       const order = this.checkout;
@@ -54,8 +55,9 @@ export default {
   <RouterView />
   <CryptoRampCheckout
     v-if="checkout"
-    :key="checkout.widgetUrl"
+    :key="checkout.id"
     :order="checkout"
+    :popup="checkoutPopup"
     :title="$t(checkout.kind === 'buy' ? 'Buy {symbol}' : 'Sell {symbol}', { symbol: checkout.cryptoCurrency })"
     @close="closeCheckout"
     @update="updateCheckout"

@@ -1,6 +1,7 @@
 import { sparkAccount } from './spark.js';
 import { bitcoinAddress } from './bitcoin.js';
 import { validateBitcoinAddress } from '../../packages/wallet-core/src/bitcoin.js';
+import { stablecoinNetwork } from '../../config/stablecoin-networks.js';
 import { randomUUID } from 'node:crypto';
 import { getAddress, parseUnits, formatUnits } from 'ethers';
 import { ApiError, exactKeys, notFound, requireValue } from './errors.js';
@@ -13,18 +14,20 @@ const terminal = ['finished','failed','refunded','expired','overdue'];
 const sameAddress = (a, b) => typeof a === 'string' && typeof b === 'string' && (/^0x[0-9a-fA-F]{40}$/.test(a) && /^0x[0-9a-fA-F]{40}$/.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b);
 const states = ['waiting','confirming','exchanging','sending','finished','failed','refunded','hold','expired','overdue'];
 const baseAsset = (currency, assets) => /^base$/i.test(currency.network) && currency.decimals === 6 && assets.find(asset => asset.contract.toLowerCase() === currency.contract);
+const ethereumAsset = currency => /^ethereum$/i.test(currency.network) && currency.decimals === 6 && stablecoinNetwork('ethereum').assets.find(asset => asset.contract === currency.contract);
 const providerTicker = currency => currency.providerTicker || currency.ticker;
 const nativeBitcoin = currency => providerTicker(currency) === 'btc' && /^bitcoin$/i.test(currency.network) && currency.decimals === 8 && !currency.contract && !currency.extraIdName;
-const supportedAsset = (currency, assets) => baseAsset(currency, assets) || (nativeBitcoin(currency) ? { symbol: 'BTC' } : undefined);
+const supportedAsset = (currency, assets) => baseAsset(currency, assets) || ethereumAsset(currency) || (nativeBitcoin(currency) ? { symbol: 'BTC' } : undefined);
 async function internalAddress(db, walletId, accountId, saved, currency) {
   if (baseAsset(currency, saved.assets)) return saved.address;
+  if (ethereumAsset(currency)) return saved.address;
   if (currency.walletNetwork === 'spark' && nativeBitcoin(currency)) return (await sparkAccount(db, walletId, accountId))?.deposit_address;
   if (nativeBitcoin(currency)) return bitcoinAddress(db, walletId, accountId);
   return undefined;
 }
 function present(row) {
   return { id: row.id, provider: 'changelly', status: row.status, quote: row.quote, payoutAddress: row.payout_address,
-    depositHash: row.bitcoin_deposit_hash || null, depositReference: row.spark_deposit_id || row.bitcoin_deposit_hash || null, payoutExtraId: row.payout_extra_id, paymentIntentId: row.payment_intent_id || null, depositAddress: row.payin_address, providerId: row.provider_id,
+    depositHash: row.bitcoin_deposit_hash || null, depositReference: row.evm_deposit_hash || row.spark_deposit_id || row.bitcoin_deposit_hash || null, payoutExtraId: row.payout_extra_id, paymentIntentId: row.payment_intent_id || null, depositAddress: row.payin_address, providerId: row.provider_id,
     amountTo: row.result?.amountTo ?? null, payoutHash: row.result?.payoutHash ?? null, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 const selected = 'SELECT o.*,q.quote FROM exchange_orders o JOIN exchange_quotes q ON q.id=o.quote_id';
@@ -98,7 +101,7 @@ export function exchangeService(db, config, provider = changellyClient(config)) 
       const { rows: quotes } = await db.query('SELECT quote FROM exchange_quotes WHERE id=$1 AND wallet_id=$2 AND account_id=$3 AND expires_at>clock_timestamp()', [body.quoteId, principal.wallet_id, accountId]);
       if (!quotes[0]) throw fail('EXCHANGE_QUOTE_EXPIRED', 'Review the exchange again');
       const quote = quotes[0].quote;
-      if (!nativeBitcoin(quote.from) && !config.paymentsEnabled) throw fail('PAYMENTS_UNAVAILABLE', 'Sending is temporarily unavailable', 503);
+      if (baseAsset(quote.from, saved.assets) && !config.paymentsEnabled) throw fail('PAYMENTS_UNAVAILABLE', 'Sending is temporarily unavailable', 503);
       const destination = await internalAddress(db, principal.wallet_id, accountId, saved, quote.to);
       requireValue(destination && sameAddress(destination, body.payoutAddress) && !body.payoutExtraId, 'The destination must be inside Midori Wallet');
       const refundAddress = await internalAddress(db, principal.wallet_id, accountId, saved, quote.from);

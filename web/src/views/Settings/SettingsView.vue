@@ -169,6 +169,10 @@ export default {
 
     <MwListItems :title="$t('Connections')">
       <MwListItem
+        :title="$t('Invite friends')"
+        @click="$router.push({ name: 'referrals' })"
+      />
+      <MwListItem
         :title="$t('WalletConnect')"
         @click="$router.push({ name: 'settings.walletconnect' })"
       />

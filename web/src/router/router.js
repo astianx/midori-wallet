@@ -1,3 +1,4 @@
+import { rememberReferral } from '../lib/referrals.js';
 import { rememberDestination, consumeDestination, clearNavigationDrafts } from '../lib/navigation.js';
 import * as state from '../lib/state.js';
 import { WalletState } from '../lib/account/domain.js';
@@ -52,6 +53,10 @@ router.navigateExternal = async path => {
 router.beforeEach(async (to, from) => {
   if (import.meta.env.DEV && to.meta.dev) return;
   const { $account, $app } = router;
+  if (to.name === 'invite') {
+    if (!$account.isCreated && !rememberReferral(to.params.tag)) return { name: 'notfound', replace: true };
+    return { name: $account.isCreated ? 'referrals' : 'auth', replace: true };
+  }
   if (to.meta.requiresAuth && !$account.isCreated) {
     rememberDestination(to);
     return { name: 'auth', replace: true };

@@ -1,5 +1,5 @@
 import Taptic from './Taptic.js';
-import { paymentLink } from '../../electron/lib/security.js';
+import { paymentLink, referralLink } from '../../electron/lib/security.js';
 
 export default async function deviceready() {
   await new Promise(resolve => document.addEventListener('deviceready', resolve, { once: true }));
@@ -20,6 +20,8 @@ export default async function deviceready() {
     return cordova.InAppBrowser.open(url.href, '_system');
   };
   window.handleOpenURL = value => {
+    const invitation = referralLink(value);
+    if (invitation) { window.navigateHandler?.(invitation); return; }
     const link = paymentLink(value);
     if (link) window.navigateHandler?.(`/bip21/${encodeURIComponent(link)}`);
   };

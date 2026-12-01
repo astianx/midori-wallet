@@ -24,11 +24,14 @@ export function activityTitle(item, t) {
   return t(({ send: 'Sent', receive: 'Received', buy: 'Buy {symbol}', sell: 'Sell {symbol}' })[item.kind], { symbol: item.symbol });
 }
 export function activityStatus(item, t) {
+  if (item.checkoutExpired) return t('Payment link expired');
+  if (item.source === 'ramp' && item.state === 'ambiguous') return t('Checking payment status');
   if (item.state === 'created') return t('Started');
   if (item.state === 'awaiting_payment') return t('Awaiting payment');
   return t(({ completed: 'Completed', refunded: 'Refunded', failed: 'Not completed', checking: 'Checking', pending: 'Pending' })[activityGroup(item)]);
 }
 export function activityMessage(item, t) {
+  if (item.checkoutExpired) return t('This payment link expired. Check the order in Activity before starting again.');
   if (item.state === 'ambiguous') return t('We are checking this payment. Do not send it again.');
   if (item.state === 'reorganized') return t('The network is updating this payment. We will keep checking it.');
   if (item.state === 'reverted') return t('The recipient did not receive this payment. The network may have charged a cost.');

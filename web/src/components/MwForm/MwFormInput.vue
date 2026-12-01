@@ -12,6 +12,10 @@ export default {
   },
   props: {
     ...fieldProps,
+    type: { type: String, default: 'text' },
+    autocomplete: { type: String, default: 'off' },
+    maxlength: { type: [String, Number], default: undefined },
+    trim: { type: Boolean, default: true },
     readonly: { type: Boolean, default: false },
     modelValue: {
       type: String,
@@ -72,17 +76,18 @@ export default {
       v-bind="fieldAttrs"
       :value="modelValue"
       :readonly="readonly"
-      type="text"
+      :type="type"
       :inputmode="inputmode"
       dir="ltr"
       lang="en"
       class="&__input"
       autocorrect="off"
       autocapitalize="off"
-      autocomplete="off"
+      :autocomplete="autocomplete"
+      :maxlength="maxlength"
       spellcheck="false"
       :placeholder="placeholder"
-      @input="$emit('update:modelValue', $event.target.value.trim())"
+      @input="$emit('update:modelValue', trim ? $event.target.value.trim() : $event.target.value)"
     >
     <div
       v-if="$slots.after"

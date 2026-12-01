@@ -8,6 +8,27 @@ export default {
   components: {
     MwSidebar,
   },
+  data() { return { referralUnread: 0, referralTimer: null }; },
+  mounted() {
+    this.refreshReferralNotifications();
+    this.referralTimer = setInterval(this.refreshReferralNotifications, 30000);
+    document.addEventListener('visibilitychange', this.refreshReferralNotifications);
+    window.addEventListener('midori:referrals-seen', this.refreshReferralNotifications);
+  },
+  beforeUnmount() {
+    clearInterval(this.referralTimer);
+    document.removeEventListener('visibilitychange', this.refreshReferralNotifications);
+    window.removeEventListener('midori:referrals-seen', this.refreshReferralNotifications);
+  },
+  methods: {
+    async refreshReferralNotifications() {
+      if (this.$account.isLocked || navigator.onLine === false || document.visibilityState !== 'visible') return;
+      try {
+        const result = await this.$account.request({ url: '/api/v1/referrals/notifications' });
+        if (!this.$account.isLocked) this.referralUnread = result.unread;
+      } catch { /* Keep the last known count; the next visible refresh retries. */ }
+    },
+  },
 };
 </script>
 
@@ -15,6 +36,9 @@ export default {
   <div class="&" :data-runtime="env.VITE_BUILD_TYPE" :style="{ height: `${viewportHeight}px`, top: `${viewportOffset}px` }">
     <a class="&__skip" href="#wallet-content">{{ $t('Skip to content') }}</a>
     <MwSidebar :active="$route.name === 'home'" />
+    <RouterLink v-if="referralUnread" class="&__referrals" :to="{ name: 'referrals' }">
+      {{ $t('My referrals') }}: {{ referralUnread }}
+    </RouterLink>
     <main
       id="wallet-content"
       tabindex="-1"
@@ -24,7 +48,7 @@ export default {
       <RouterView v-slot="{ Component, route }">
         <component
           :is="Component"
-          :key="route.meta.activityView ? route.name : route.fullPath + (route.meta.viewRevision || 0)"
+          :key="route.meta.activityView ? route.name : route.meta.preserveQueryState ? route.path : route.fullPath + (route.meta.viewRevision || 0)"
         />
       </RouterView>
     </main>
@@ -56,6 +80,7 @@ export default {
 
     &__skip { position: fixed; top: -6rem; z-index: 600; padding: var(--spacing-md); background: var(--color-background); }
     &__skip:focus { top: var(--spacing-md); }
+    &__referrals { position: absolute; inset-inline-end: var(--spacing-md); top: max(var(--spacing-xs), env(safe-area-inset-top)); z-index: 20; padding: var(--spacing-sm); min-height: 2.75rem; border-radius: .625rem; background: var(--color-background); color: var(--color-primary); }
 
     &__content {
       min-width: 0;

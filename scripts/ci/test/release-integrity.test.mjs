@@ -45,16 +45,25 @@ test('the repository release packages are synchronized', () => {
   assert.match(policy.checkReleaseVersions(), /^\d+\.\d+\.\d+$/);
 });
 
-test('Android version codes stay synchronized with the historical release numbering', () => {
+test('Android version codes preserve the historical version range and allow store rebuilds', () => {
   const template = fs.readFileSync(new URL('../../../phonegap/config.xml.template', import.meta.url), 'utf8');
   const widget = template.match(/<widget\b([^>]*)>/)?.[1];
   assert.ok(widget, 'Cordova widget configuration must exist');
   assert.match(widget, /\bversion="{{version}}"/);
   const version = JSON.parse(fs.readFileSync(new URL('../../../phonegap/package.json', import.meta.url))).version;
   const [major, minor, patch] = version.split('.').map(Number);
-  const expected = (major * 10000 + minor * 100 + patch) * 10;
-  assert.equal(Number(widget.match(/\bandroid-versionCode="(\d+)"/)?.[1]), expected);
-  assert.ok(expected > 100060, 'Release numbering must advance beyond the historical 1.0.6 APK');
+  const base = (major * 10000 + minor * 100 + patch) * 10;
+  const code = Number(widget.match(/\bandroid-versionCode="(\d+)"/)?.[1]);
+  // The final digit is a store rebuild revision, not part of versionName.
+  assert.ok(Number.isSafeInteger(code) && code >= base && code <= base + 9, 'Android code must stay in the app version range');
+  assert.ok(code > 100060, 'Release numbering must advance beyond the historical 1.0.6 APK');
+});
+
+test('the confirmed Android store rebuild keeps versionName 1.0.7 and advances code 100070 to 100071', () => {
+  const version = JSON.parse(fs.readFileSync(new URL('../../../phonegap/package.json', import.meta.url))).version;
+  const template = fs.readFileSync(new URL('../../../phonegap/config.xml.template', import.meta.url), 'utf8');
+  assert.equal(version, '1.0.7');
+  assert.equal(Number(template.match(/\bandroid-versionCode="(\d+)"/)?.[1]), 100071);
 });
 
 test('web build metadata uses the package version and preserves native version overrides', async t => {

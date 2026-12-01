@@ -4,6 +4,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { ViteEjsPlugin } from 'vite-plugin-ejs';
 import { ViteMinifyPlugin } from 'vite-plugin-minify';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import fs from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
 import { resolveBuildUrls } from '../config/environment.js';
@@ -19,7 +20,8 @@ export default defineConfig(({ mode, command }) => {
   const development = { ...loadEnv(mode, path.resolve(directory, '..'), ''), ...loadEnv(mode, directory, ''), ...process.env };
   const native = ['phonegap', 'electron'].includes(development.VITE_BUILD_TYPE);
   const { siteUrl, apiOrigin: configuredApi } = resolveBuildUrls(development, { native, release: native && development.MIDORI_BUILD_PROFILE === 'release' });
-  const env = { VITE_BUILD_TYPE:'web', VITE_PLATFORM:'web', VITE_DISTRIBUTION:'web', ...Object.fromEntries(Object.entries(development).filter(([key]) => key.startsWith('VITE_'))), VITE_SITE_URL: siteUrl, VITE_API_ORIGIN: configuredApi, VITE_API_CSP: configuredApi || development.VITE_API_CSP || '' };
+  const version = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+  const env = { VITE_BUILD_TYPE:'web', VITE_PLATFORM:'web', VITE_DISTRIBUTION:'web', VITE_VERSION:version, ...Object.fromEntries(Object.entries(development).filter(([key]) => key.startsWith('VITE_'))), VITE_SITE_URL: siteUrl, VITE_API_ORIGIN: configuredApi, VITE_API_CSP: configuredApi || development.VITE_API_CSP || '' };
   const sentryCsp = env.VITE_SENTRY_ENABLED === 'false' ? '' : sentryOrigin(env.VITE_SENTRY_DSN || FRONT_DSN);
   const uploadSourcemaps = Boolean(development.SENTRY_AUTH_TOKEN && development.SENTRY_ORG && development.SENTRY_PROJECT);
   const base = native ? '/' : development.BASE_URL || (command === 'build' ? new URL(siteUrl).pathname : '/');
@@ -43,6 +45,17 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       { name: "midori-polyfill-shims", resolveId(id) { const name = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(id)?.[1]; return name ? path.resolve(directory, `node_modules/vite-plugin-node-polyfills/shims/${name}/dist/index.js`) : null; } },
       nodePolyfills({ include: ['buffer','events','process','stream','util'] }),
+      {
+        name: 'midori-crypto-polyfill-policy',
+        generateBundle(_options, bundle) {
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== 'chunk') continue;
+            for (const [id, info] of Object.entries(chunk.modules)) {
+              if (info.renderedLength > 0 && /[/\\]node_modules[/\\](elliptic|crypto-browserify)[/\\]/.test(id)) throw new Error('Legacy crypto polyfill must not be included in a wallet bundle');
+            }
+          }
+        },
+      },
 
       vue({
         template: {
@@ -53,7 +66,7 @@ export default defineConfig(({ mode, command }) => {
       }),
       svgLoader({ svgo: false }),
       sfcAutoName(),
-      { name:'midori-build-info', generateBundle() { this.emitFile({ type:'asset', fileName:'build-info.json', source:JSON.stringify({ product:'Midori Wallet', version:env.VITE_VERSION || '1.0.5', target:env.VITE_BUILD_TYPE || 'web', platform:env.VITE_PLATFORM || 'web', basePath:base, node:process.version, commit:process.env.GITHUB_SHA || 'local', published:false },null,2) }); } },
+      { name:'midori-build-info', generateBundle() { this.emitFile({ type:'asset', fileName:'build-info.json', source:JSON.stringify({ product:'Midori Wallet', version:env.VITE_VERSION, target:env.VITE_BUILD_TYPE || 'web', platform:env.VITE_PLATFORM || 'web', basePath:base, node:process.version, commit:process.env.GITHUB_SHA || 'local', published:false },null,2) }); } },
       ViteEjsPlugin({ env, sentryCsp }),
       ViteMinifyPlugin(),
       ...(isHttps ? [basicSsl()] : []),

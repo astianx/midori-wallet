@@ -1,7 +1,7 @@
 {
   "name": "midori-wallet",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "Shared Midori Wallet preparation and development tools",
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,7 @@
     "db:backup": "npm --prefix server run db:backup"
   },
   "devDependencies": {
-    "eslint": "10.14.0",
+    "eslint": "10.16.0",
     "eslint-plugin-vue": "10.12.0"
   }
 }

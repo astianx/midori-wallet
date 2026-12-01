@@ -84,3 +84,11 @@ Drafts are intentional: `createGitHubUpdates` filters `!item.draft`, so clients 
 Desktop packages are **not code-signed or notarized**: the Ed25519 manifest authenticates downloads, but is not Windows Authenticode or Apple Developer signing. Android APK/AAB files are signed with the configured keystore.
 
 Run `npm run test:build` and `actionlint .github/workflows/ci.yml` when changing this process. Native toolchains still require validation on their corresponding operating systems.
+
+## Dependency security
+
+Build-tool security updates use locked versions: ESLint `10.16.0`, Sentry Electron `8.5.0`, and Cordova iOS `8.2.0`. The iOS update uses upstream Xcode support without its legacy vulnerable `uuid` dependency.
+
+Cordova 13 still requests `minimatch` 10 through its npm tooling. `phonegap/package.json` overrides only that major to the patched `11.0.10` for GHSA-g3hv-75wg-m249. Its named `minimatch`/`Minimatch` API and Node requirement are compatible with this project's pinned Node 22.22.2; Cordova project preparation and native CI builds must continue passing. Remove this override when the Cordova dependency chain requests a patched version itself. Do not downgrade Cordova or use `npm audit fix --force` to hide the finding.
+
+**Unresolved upstream:** GHSA-848j-6mx2-7j84 affects every published `elliptic` version through 6.6.1. It remains a transitive development dependency of `vite-plugin-node-polyfills` → `node-stdlib-browser` → `crypto-browserify`; there is no patched version to select. The wallet enables only buffer/events/process/stream/util polyfills, and the `midori-crypto-polyfill-policy` build hook fails if rendered `elliptic` or `crypto-browserify` code enters any web/desktop/mobile client bundle. This containment is not a dependency fix: keep the audit finding open until upstream removes or replaces the vulnerable package. Do not substitute an unreviewed cryptographic implementation just to make the audit green.

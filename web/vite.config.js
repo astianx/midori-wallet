@@ -45,6 +45,17 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       { name: "midori-polyfill-shims", resolveId(id) { const name = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(id)?.[1]; return name ? path.resolve(directory, `node_modules/vite-plugin-node-polyfills/shims/${name}/dist/index.js`) : null; } },
       nodePolyfills({ include: ['buffer','events','process','stream','util'] }),
+      {
+        name: 'midori-crypto-polyfill-policy',
+        generateBundle(_options, bundle) {
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== 'chunk') continue;
+            for (const [id, info] of Object.entries(chunk.modules)) {
+              if (info.renderedLength > 0 && /[/\\]node_modules[/\\](elliptic|crypto-browserify)[/\\]/.test(id)) throw new Error('Legacy crypto polyfill must not be included in a wallet bundle');
+            }
+          }
+        },
+      },
 
       vue({
         template: {

@@ -24,7 +24,7 @@
     "db:backup": "npm --prefix server run db:backup"
   },
   "devDependencies": {
-    "eslint": "10.14.0",
+    "eslint": "10.16.0",
     "eslint-plugin-vue": "10.12.0"
   }
 }

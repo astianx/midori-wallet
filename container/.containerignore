@@ -34,6 +34,7 @@ config
 !config/market.js
 !config/bitcoin-networks.js
 !config/stablecoin-networks.js
+!config/ramp-checkout.js
 docs
 *.md
 LICENSE

@@ -34,12 +34,17 @@ config
 !config/market.js
 !config/bitcoin-networks.js
 !config/stablecoin-networks.js
+!config/ramp-checkout.js
 docs
 *.md
 LICENSE
 THIRD-PARTY-NOTICES.txt
 .env
 .env.*
+# Platform-local environment files are private and may contain stale version
+# overrides. Production builds use package metadata and explicit build settings.
+**/.env
+**/.env.*
 .env.mainnet.example
 .env.testnet.example
 .editorconfig

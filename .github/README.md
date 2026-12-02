@@ -9,6 +9,7 @@ The `Midori builds` workflow validates every push and pull request. It can also 
 | Push to `main` | Same validation artifacts | APK and AAB, after Android debug succeeds and environment protection permits it | Skipped |
 | Manual run, `android_release` unchecked | Same validation artifacts | Skipped | Skipped |
 | Manual run on `main`, `android_release` checked | Same validation artifacts | APK and AAB | Skipped |
+| Manual run on `main`, `desktop_release` checked | Same validation artifacts plus release-profile desktop installers | Only if `android_release` is also checked | Skipped |
 | Manual signing request on another branch | Policy error: select `main` | Rejected | Skipped |
 | Push a tag `vX.Y.Z` or `vX.Y.Z-beta.N` | Same validation artifacts | APK and AAB | Release-profile desktop (Linux/macOS/Windows) built, Ed25519 update manifest signed, draft release published |
 
@@ -23,6 +24,14 @@ gh workflow run ci.yml --ref main -f android_release=true
 ```
 
 The workflow and manual input must first be present on the default branch. Re-running an old workflow execution uses its original revision and cannot pick up a workflow correction from a later commit.
+
+To rebuild Windows, Linux and macOS installers without creating or replacing a
+GitHub release, run `gh workflow run ci.yml --ref main -f desktop_release=true`.
+Download the `midori-desktop-release-<os>-<sha>` artifacts, not the debug desktop
+artifacts. Manual desktop release builds require `main` and do not implicitly
+authorize Android signing or publication. For a same-version rebuild, add
+distinctly named release assets and identify their source commit; do not replace
+the published tag, original binaries or signed updater manifest.
 
 ## Shared preparation
 

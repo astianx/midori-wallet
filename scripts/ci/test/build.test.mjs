@@ -59,6 +59,30 @@ test('tag refs only trigger a release on push, and only when they look like a re
   }
 });
 
+test('manual desktop release builds require main and never publish or sign Android implicitly', () => {
+  for (const requestedDesktop of [true, 'true']) {
+    const plan = buildPlan({ event: 'workflow_dispatch', ref: 'refs/heads/main', requestedDesktop });
+    assert.equal(plan.desktopRelease, true);
+    assert.equal(plan.signedAndroid, false);
+    assert.equal(plan.releaseTag, false);
+    assert.throws(() => buildPlan({ event: 'workflow_dispatch', ref: 'refs/heads/feature', requestedDesktop }), /Desktop release builds require main/);
+    const both = buildPlan({ event: 'workflow_dispatch', ref: 'refs/heads/main', requested: true, requestedDesktop });
+    assert.equal(both.signedAndroid, true);
+    assert.equal(both.desktopRelease, true);
+    assert.equal(both.releaseTag, false);
+  }
+});
+
+test('desktop release artifacts remain disabled for ordinary pushes and PRs, and enabled for release tags', () => {
+  for (const event of ['push', 'pull_request']) {
+    assert.equal(buildPlan({ event, ref: 'refs/heads/main', requestedDesktop: true }).desktopRelease, false);
+  }
+  assert.equal(buildPlan({ event: 'workflow_dispatch', ref: 'refs/heads/main' }).desktopRelease, false);
+  for (const ref of ['refs/tags/v1.0.7', 'refs/tags/v1.0.7-beta.1']) {
+    assert.equal(buildPlan({ event: 'push', ref }).desktopRelease, true);
+  }
+});
+
 test('DMG creation retries transient resource contention, uses APFS and verifies the result', async t => {
   const f = fixture(t), destination = path.join(f.root, 'client.dmg'), delays = [];
   let creates = 0, verified = false;

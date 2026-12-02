@@ -9,6 +9,11 @@ on:
         type: boolean
         required: false
         default: false
+      desktop_release:
+        description: Build release-profile desktop installers without publishing (main only)
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -32,6 +37,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       android-release: ${{ steps.policy.outputs.android-release }}
+      desktop-release: ${{ steps.policy.outputs.desktop-release }}
       release-tag: ${{ steps.policy.outputs.release-tag }}
     steps:
       - uses: actions/checkout@v5
@@ -45,6 +51,7 @@ jobs:
         run: node scripts/ci/plan.mjs
         env:
           ANDROID_RELEASE_REQUESTED: ${{ inputs.android_release || false }}
+          DESKTOP_RELEASE_REQUESTED: ${{ inputs.desktop_release || false }}
   checks:
     needs: plan
     runs-on: ubuntu-24.04
@@ -121,7 +128,7 @@ jobs:
           if-no-files-found: error
   desktop-release:
     needs: [plan, checks]
-    if: needs.plan.outputs.release-tag == 'true'
+    if: needs.plan.outputs.desktop-release == 'true'
     strategy:
       fail-fast: false
       matrix:

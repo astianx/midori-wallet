@@ -6,7 +6,7 @@
 # server juntos). Ver .containerignore para lo que se excluye.
 
 # ---------- Etapa 1: build de la SPA (web/) ----------
-FROM docker.io/library/node:22-alpine AS web-builder
+FROM docker.io/library/node:22-alpine3.24 AS web-builder
 WORKDIR /src
 
 # @midori/wallet-core se consume por ruta relativa (file:../packages/wallet-core)
@@ -67,13 +67,14 @@ RUN npm --prefix web ci --ignore-scripts --no-audit --no-fund --userconfig=/dev/
 # hermanos bajo /app, con node_modules en ese ancestro comun /app
 # (Node camina hacia arriba buscando node_modules desde CADA archivo que
 # hace el import, no solo desde el entrypoint).
-FROM docker.io/library/node:22-alpine AS server-deps
+FROM docker.io/library/node:22-alpine3.24 AS server-deps
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund --userconfig=/dev/null
 
 # ---------- Etapa 3: runtime ----------
-FROM docker.io/library/node:22-alpine
+FROM docker.io/library/node:22-alpine3.24
+RUN apk upgrade --no-cache
 WORKDIR /app
 
 COPY --from=server-deps /app/node_modules ./node_modules
